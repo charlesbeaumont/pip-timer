@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     var tick: Timer?
     var menu = NSMenu()
     var gapStartTime: Date?
+    var promptSessionStart: Date?
     var recoveryKind: RecoveryKind?
     var idleNotificationVisible = false
     var sleepStartedAt: Date?
@@ -201,7 +202,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     @objc func menuStartTracking(_ sender: NSMenuItem) {
         let category = WorkCategory.allCases[sender.tag]
+        let previousStart = tracker.active?.startTime
         tracker.start(category)
+        if tracker.active?.startTime != previousStart { dismissIdleNotification() }
         updateDisplay()
         editEntriesWindow?.reloadIfVisible()
     }
@@ -209,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     @objc func menuStartLastCategory() {
         guard tracker.lastCategory != nil else { return }
         tracker.startLastCategory()
+        dismissIdleNotification()
         updateDisplay()
         editEntriesWindow?.reloadIfVisible()
     }

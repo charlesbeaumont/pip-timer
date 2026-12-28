@@ -52,6 +52,11 @@ final class TimeTracker {
         if let current = active {
             if current.category == category { return }
             finalize(current, endTime: Date())
+            pendingRecovery = nil
+        } else if let orphan = pendingRecovery {
+            // The new session is about to overwrite the orphan in UserDefaults,
+            // so commit it up to the last moment we know Pip was alive.
+            finalizeRecovery(at: orphan.lastAliveAt)
         }
         let session = ActiveSession(category: category, startTime: Date())
         active = (category, session.startTime)

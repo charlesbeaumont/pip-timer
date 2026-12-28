@@ -68,7 +68,7 @@ extension AppDelegate {
         let units = idleSeconds >= 60 ? "\(Int(idleSeconds / 60)) min" : "\(Int(idleSeconds)) sec"
         present(
             kind: .idle,
-            category: active.category,
+            sessionStart: active.startTime,
             gapStart: idleStart,
             title: "Inactive for \(units)",
             body: "Tracking \(active.category.displayName) — inactive since \(TimeTracker.timeString(idleStart)). What would you like to do?"
@@ -76,12 +76,13 @@ extension AppDelegate {
     }
 
     func presentSleepRecovery(category: WorkCategory, sleepStart: Date) {
+        guard let active = tracker.active else { return }
         let gap = Date().timeIntervalSince(sleepStart)
         let units = gap >= 3600 ? String(format: "%.1f h", gap / 3600) : "\(Int(gap / 60)) min"
         dismissIdleNotification()
         present(
             kind: .sleep,
-            category: category,
+            sessionStart: active.startTime,
             gapStart: sleepStart,
             title: "Asleep for \(units)",
             body: "Tracking \(category.displayName) — closed lid at \(TimeTracker.timeString(sleepStart)). What would you like to do?"
@@ -101,7 +102,7 @@ extension AppDelegate {
         }
         present(
             kind: .crash,
-            category: r.category,
+            sessionStart: r.startTime,
             gapStart: r.lastAliveAt,
             title: "Pip didn't quit cleanly",
             body: "Tracking \(r.category.displayName) from \(TimeTracker.timeString(r.startTime)) — last seen at \(TimeTracker.timeString(r.lastAliveAt)) (\(ago)). What should I do with the time?"
@@ -110,7 +111,21 @@ extension AppDelegate {
 
     // MARK: - Shared presenter
 
-    private func present(kind: RecoveryKind, category: WorkCategory, gapStart: Date, title: String, body: String) {
+    private func isCurrent(kind: RecoveryKind, sessionStart: Date) -> Bool {
+        switch kind {
+        case .idle, .sleep: return tracker.active?.startTime == sessionStart
+        case .crash: return tracker.pendingRecovery?.startTime == sessionStart
+        }
+    }
+
+    private func clearPrompt() {
+        gapStartTime = nil
+        promptSessionStart = nil
+        recoveryKind = nil
+        idleNotificationVisible = false
+    }
+
+    private func present(kind: RecoveryKind, sessionStart: Date, gapStart: Date, title: String, body: String) {
         if idleNotificationVisible { return }
         let content = UNMutableNotificationContent()
         content.title = title
@@ -132,7 +147,7 @@ extension AppDelegate {
                     if let error = error { NSLog("[Pip] auth request error: \(error)") }
                     if granted {
                         DispatchQueue.main.async {
-                            self?.present(kind: kind, category: category, gapStart: gapStart, title: title, body: body)
+                            self?.present(kind: kind, sessionStart: sessionStart, gapStart: gapStart, title: title, body: body)
                         }
                     } else {
                         NSLog("[Pip] auth denied or dismissed by user — recovery prompt skipped")
@@ -145,7 +160,10 @@ extension AppDelegate {
                 return
             }
             DispatchQueue.main.async {
+                // Settings arrive asynchronously; the session may have changed since.
+                guard self.isCurrent(kind: kind, sessionStart: sessionStart) else { return }
                 self.gapStartTime = gapStart
+                self.promptSessionStart = sessionStart
                 self.recoveryKind = kind
                 self.idleNotificationVisible = true
                 center.add(request) { error in
@@ -162,7 +180,7 @@ extension AppDelegate {
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: [Self.notificationRequestId])
         center.removePendingNotificationRequests(withIdentifiers: [Self.notificationRequestId])
-        idleNotificationVisible = false
+        clearPrompt()
     }
 
     public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -170,8 +188,15 @@ extension AppDelegate {
     }
 
     public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        let kind = recoveryKind ?? .idle
-        let gap = gapStartTime ?? Date()
+        // A prompt can outlive its session (switched category, stopped, relaunched).
+        // Acting on it then would cut or discard the wrong session.
+        guard let kind = recoveryKind, let gap = gapStartTime, let sessionStart = promptSessionStart,
+              isCurrent(kind: kind, sessionStart: sessionStart) else {
+            NSLog("[Pip] ignoring response to a stale recovery prompt")
+            clearPrompt()
+            completionHandler()
+            return
+        }
         let action = response.actionIdentifier
 
         switch (kind, action) {
@@ -200,9 +225,7 @@ extension AppDelegate {
         }
 
         idleWatcher.resetLatch()
-        gapStartTime = nil
-        recoveryKind = nil
-        idleNotificationVisible = false
+        clearPrompt()
         DispatchQueue.main.async { [weak self] in self?.updateDisplay() }
         completionHandler()
     }
