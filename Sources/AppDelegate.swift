@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func handleBreakCleared(idleSeconds: TimeInterval) {
         // User returned after being idle past the break threshold. Reset the
-        // standup so the ring reflects the current sitting session, not the
+        // standup so its colour reflects the current sitting session, not the
         // moment they walked away. Without this the standup would still read
         // (gap minus break-threshold) when they come back.
         NSLog("[Pip.break] handleBreakCleared (user returned), resetting standup")
@@ -173,8 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func updateDisplay() {
         guard let button = statusItem.button else { return }
         let standupColor = standup.colorState.color
-        let categoryColor = tracker.active.map { $0.workCategory?.color ?? .systemGray }
-        button.image = StatusItemRenderer.ringOutlineImage(standup: standupColor, category: categoryColor)
+        let categoryColor = tracker.active?.workCategory?.color
+        button.image = StatusItemRenderer.clappersImage(standup: standupColor, category: categoryColor)
         button.imagePosition = .imageLeading
         button.imageHugsTitle = true
         button.setAccessibilityLabel("Pip")

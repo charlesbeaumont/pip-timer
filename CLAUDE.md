@@ -4,7 +4,7 @@
 
 Single-user macOS menu-bar app, two features sharing one menu bar item:
 
-1. **Standup signal** — colored ring (green → amber → red) + elapsed time since last reset. Ambient nudge to stand up. Also auto-resets after a long inactivity stretch ("break threshold", default 10 min).
+1. **Standup signal** — colored stick (green → amber → red) + elapsed time since last reset. Ambient nudge to stand up. Also auto-resets after a long inactivity stretch ("break threshold", default 10 min).
 2. **Time tracker** — four fixed categories (Maker / Manager / Reactive / Learning). Click the menu bar item, pick a category, it starts tracking. Pick another to switch. Pick "Stop Tracker" to pause. Entries live in a local SQLite file and sync between Macs through a personal Cloudflare Worker.
 
 The point is **ambient**: it never interrupts unless idle while tracking. Don't add features that interrupt: no break reminders, no Pomodoro modes, no popups other than the idle prompt.
@@ -18,7 +18,7 @@ Sources/
   AppDelegate.swift                         lifecycle, display update, sleep/wake/quit, all @objc menu actions
   AppDelegate+Menu.swift                    every buildMenu / addX function lives here
   AppDelegate+IdleNotifications.swift       UNUserNotificationCenter setup + UN delegate methods
-  StatusItemRenderer.swift                  ring/dot drawing (pure functions) + SF Symbol helper
+  StatusItemRenderer.swift                  clappers drawing (pure functions) + SF Symbol helper
   TimerController.swift                     standup state (elapsed, persistence, color)
   TimeTracker.swift                         the running timer, its heartbeat, entries per day, totals
   Entry+Editing.swift                       what an edit in the editor does to an entry, day and clock helpers
@@ -61,6 +61,7 @@ xcodegen generate
 - Full build: `xcodegen generate && xcodebuild -project Pip.xcodeproj -scheme Pip build`, or open in Xcode and ⌘R.
 - Sync tests: `scripts/test-sync.sh` runs several simulated devices against a local Worker (first run `pnpm install` in `cloud/sync-worker`).
 - App tests: `scripts/test-app.sh` drives menu actions, prompts, totals and editing against a throwaway database.
+- App icon: `scripts/icon.sh [variant]` redraws every size from `scripts/icon-pip.swift`. Don't edit the PNGs by hand. The mark is a pair of hyoshigi, wooden clappers struck to mark time in Japan. One mark, one ink, on washi paper, in named traditional Japanese colours, same style as Cassini and Second Brain.
 - Notifications, the menu bar item and the windows have no tests. Check those by running the app.
 
 ## Hard constraints
@@ -75,7 +76,7 @@ xcodegen generate
 ## Architectural notes worth remembering
 
 - **Click routing**: left or right click both open the menu (v2 design — switching modes is the primary action, must be one click away). Uses `button.sendAction(on: [.leftMouseUp, .rightMouseUp])` plus the `statusItem.menu = menu; performClick(nil); statusItem.menu = nil` dance so we control timing. Don't replace with an embedded custom `NSView` — baseline alignment in the status bar gets weird.
-- **Status item rendering**: see `StatusItemRenderer.ringOutlineImage`. Outer is a stroked circle (standup color), inner is a filled circle (category color). When not tracking, falls back to a single filled dot. SF Symbols loaded via `StatusItemRenderer.symbol(...)`. Don't use template images here — palette colors won't render.
+- **Status item rendering**: see `StatusItemRenderer.clappersImage`. Two sticks, the same clappers as the app icon: left is the standup color, right is the category color, grey when not tracking. Colors are named traditional Japanese ones, defined at the top of that file. Keep them soft (the user found brighter ones too loud), don't use system colors or invented ones, and check a new one on both a light and a dark bar. SF Symbols loaded via `StatusItemRenderer.symbol(...)`. Don't use template images here — palette colors won't render.
 - **Time rendering**: `NSFont.monospacedDigitSystemFont` on the status item button. Without it, digits jitter horizontally each second.
 - **Tick timer** must be added to `RunLoop.main` in `.common` mode — otherwise display freezes while a menu is open.
 - **Menu structure**: 4 top-level groups separated by `.separator()`:
@@ -97,7 +98,7 @@ xcodegen generate
 - **No ⌘V**: an `LSUIElement` app without an Edit menu has no paste shortcut. That is why the Sync window reads the clipboard with a button.
 - **IdleWatcher**: uses IOKit `IOHIDSystem` → `HIDIdleTime` (nanoseconds). More reliable than `CGEventSource.secondsSinceLastEventType` on macOS Tahoe. Polls every 2s when idle threshold is sub-minute, otherwise 5s — anything coarser (30s was the original value) can miss the break-threshold boundary entirely, because the latch only fires when a poll observes `idleSeconds >= threshold`; the user could return between polls and the event is lost. Maintains two latches (`isIdle`, `isBreak`) for two independent thresholds.
 - **Idle prompt is a native UNNotification** with three action buttons. Set `.interruptionLevel = .timeSensitive` so Focus modes don't suppress it. The notification needs the user's System Settings → Notifications → Pip → Alert style = **Persistent** to stay visible until clicked. Critical: do NOT auto-dismiss the notification when idle clears — the user moving the mouse to interact with it would race the dismiss and the notification vanishes before they click. This was a real bug, kept around as a comment in `applicationDidFinishLaunching`.
-- **Break threshold** is independent from idle threshold and runs at all times (not just during tracking). Two callbacks: `onBreakCrossed` (fires once when `idleSeconds` first crosses the threshold — user walked away long enough to count as a break) and `onBreakCleared` (fires once when they come back). **Both** call `standup.reset()` from AppDelegate. The cleared-edge reset is the one users actually see: it ensures the standup ring reads 00:00 the moment they return, regardless of how long they were gone. Without it, the cross-edge reset would set `startTime` to the moment break detection fired, then no further reset would happen during the absence — meaning a 3-hour break would show 2h 55min when the user returned (gap minus the 5-min threshold).
+- **Break threshold** is independent from idle threshold and runs at all times (not just during tracking). Two callbacks: `onBreakCrossed` (fires once when `idleSeconds` first crosses the threshold — user walked away long enough to count as a break) and `onBreakCleared` (fires once when they come back). **Both** call `standup.reset()` from AppDelegate. The cleared-edge reset is the one users actually see: it ensures the standup timer reads 00:00 the moment they return, regardless of how long they were gone. Without it, the cross-edge reset would set `startTime` to the moment break detection fired, then no further reset would happen during the absence — meaning a 3-hour break would show 2h 55min when the user returned (gap minus the 5-min threshold).
 - **Menu bar manager compatibility**: status item sets `autosaveName = "PipStatusItem"` (unique, not the generic Item-0 slot that macOS Tahoe's Control Center caches as hidden), `isVisible = true` explicitly, plus accessibility label, tooltip, and SF-Symbol description of "Pip". **None of these are decorative** — drop them and the item gets parked off-screen at x≈-8578.
 
 ## When making changes
@@ -107,4 +108,4 @@ xcodegen generate
 - After adding/removing source files, regenerate (XcodeGen scans `Sources/` automatically).
 - After non-trivial Swift edits, run the typecheck command above — it's free and catches API drift.
 - Don't write comments explaining what the code does. The identifiers are clear. Comments only for genuinely surprising "why" — there are a few in `AppDelegate.applicationDidFinishLaunching` and they're load-bearing.
-- Don't reintroduce things deliberately removed: Display style toggle (always ring-outline), category letters in menu bar (replaced by ring+dot), colored SF Symbols in menu items (user explicitly disliked).
+- Don't reintroduce things deliberately removed: Display style toggle (always the two clappers), category letters in menu bar (replaced by the right clapper's color), colored SF Symbols in menu items (user explicitly disliked).

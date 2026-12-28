@@ -14,10 +14,10 @@ enum WorkCategory: String, CaseIterable, Codable {
 
     var color: NSColor {
         switch self {
-        case .maker:    return .systemBlue
-        case .manager:  return .systemPurple
-        case .reactive: return .systemPink
-        case .learning: return .systemTeal
+        case .maker:    return .chigusa
+        case .manager:  return .fujinezumi
+        case .reactive: return .cyohsyun
+        case .learning: return .sabiseiji
         }
     }
 

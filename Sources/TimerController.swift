@@ -6,9 +6,9 @@ enum ColorState {
 
     var color: NSColor {
         switch self {
-        case .green: return .systemGreen
-        case .amber: return .systemOrange
-        case .red:   return .systemRed
+        case .green: return .yanagizome
+        case .amber: return .biwacha
+        case .red:   return .kakishibu
         }
     }
 }

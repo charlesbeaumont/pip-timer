@@ -161,7 +161,7 @@ try measure("click a category, saved and icon redrawn", limit: 16) {
     let category = WorkCategory.allCases.randomElement()!
     try big.store.start(category)
     let running = try big.store.running()
-    _ = StatusItemRenderer.ringOutlineImage(standup: .systemGreen, category: WorkCategory(rawValue: running!.category)!.color)
+    _ = StatusItemRenderer.clappersImage(standup: .yanagizome, category: WorkCategory(rawValue: running!.category)!.color)
 }
 try measure("read this month for the totals", limit: 16) { _ = try big.store.entries(from: month.start, to: month.end) }
 
