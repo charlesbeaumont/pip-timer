@@ -20,14 +20,11 @@ final class EditEntriesWindow: NSWindowController, NSTableViewDataSource, NSTabl
     private let deleteButton = NSButton()
     private let addButton = NSButton()
 
-    private var entries: [TimeTracker.Entry] = []
-    private var rejects: [String] = []
-    private var pendingSelection: TimeTracker.Entry?
-    // File-truth value of the row being edited; live edits locate it by value,
-    // so a pending debounce survives re-sorts and selection changes.
-    private var editingEntry: TimeTracker.Entry?
+    private var entries: [Entry] = []
+    private var editing: Entry?
     private var applyTimer: Timer?
     private var isApplyingEdit = false
+    private var isReloading = false
 
     init(tracker: TimeTracker) {
         self.tracker = tracker
@@ -65,19 +62,29 @@ final class EditEntriesWindow: NSWindowController, NSTableViewDataSource, NSTabl
     }
 
     private func reload() {
-        let previous = pendingSelection ?? selectedEntry()
-        let result = tracker.entries(for: selectedDate)
-        entries = result.entries
-        rejects = result.rejects
-        pendingSelection = nil
+        let hadPendingEdit = applyTimer?.isValid == true
+        let before = editing
+        isReloading = true
+        entries = tracker.entries(on: selectedDate)
         tableView.reloadData()
-        if let prev = previous, let i = entries.firstIndex(of: prev) {
-            tableView.selectRowIndexes(IndexSet(integer: rejects.count + i), byExtendingSelection: false)
+        if let i = entries.firstIndex(where: { $0.id == before?.id }) {
+            tableView.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
+            editing = entries[i]
         } else {
             tableView.deselectAll(nil)
+            editing = nil
+            applyTimer?.invalidate()
         }
+        isReloading = false
         updateTrackingLabel()
-        updateFormState()
+        // Reloading the pickers while the user types would throw away their input.
+        if let editing, editing != before, !isApplyingEdit, !hadPendingEdit { loadForm(editing) } else { updateFormState() }
+    }
+
+    private func select(_ entry: Entry) {
+        editing = entry
+        reload()
+        if let editing { loadForm(editing) }
     }
 
     // MARK: - Day navigation
@@ -86,8 +93,7 @@ final class EditEntriesWindow: NSWindowController, NSTableViewDataSource, NSTabl
         flushPendingEdit()
         dateButton.title = AddEntryWindow.dayLabel(for: selectedDate)
         nextButton.isEnabled = !Calendar.current.isDateInToday(selectedDate)
-        pendingSelection = nil
-        tableView.deselectAll(nil)
+        editing = nil
         reload()
     }
 
@@ -113,10 +119,10 @@ final class EditEntriesWindow: NSWindowController, NSTableViewDataSource, NSTabl
 
     @objc private func formChanged() {
         updateDerived()
-        guard editingEntry != nil else { return }
+        guard editing != nil else { return }
         applyTimer?.invalidate()
         applyTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
-            self?.applyEdit(reselectEdited: true)
+            self?.applyEdit()
         }
     }
 
@@ -125,89 +131,57 @@ final class EditEntriesWindow: NSWindowController, NSTableViewDataSource, NSTabl
             updateDerived()
             return
         }
-        let start = self.minutes(from: startPicker)
-        setPicker(endPicker, minutes: min(start + minutes, 24 * 60))
+        setPicker(endPicker, minutes: minute(from: startPicker) + minutes)
         formChanged()
     }
 
-    private func applyEdit(reselectEdited: Bool) {
+    private func applyEdit() {
         applyTimer?.invalidate()
-        guard let original = editingEntry,
-              let i = entries.firstIndex(of: original),
-              let updated = formEntry(),
-              updated != original else { return }
-        var newEntries = entries
-        newEntries[i] = updated
-        editingEntry = updated
-        pendingSelection = reselectEdited ? updated : nil
+        guard let updated = formEntry(), updated != editing else { return }
         isApplyingEdit = true
-        tracker.replaceSessions(for: selectedDate, entries: newEntries, rejects: rejects)
+        tracker.save(updated)
         isApplyingEdit = false
     }
 
     private func flushPendingEdit() {
-        guard applyTimer?.isValid == true else { return }
-        applyEdit(reselectEdited: false)
+        if applyTimer?.isValid == true { applyEdit() }
     }
 
     @objc private func addTapped() {
         flushPendingEdit()
-        let lastEnd = entries.map(\.endMinutes).max() ?? 9 * 60
-        let start = min(lastEnd, 24 * 60 - 1)
-        let segment = categorySegmented.selectedSegment
-        let category = (0..<WorkCategory.allCases.count).contains(segment)
-            ? WorkCategory.allCases[segment]
-            : (tracker.lastCategory ?? .maker)
-        let entry = TimeTracker.Entry(category: category, startMinutes: start, endMinutes: min(start + 30, 24 * 60))
-        pendingSelection = entry
-        tracker.replaceSessions(for: selectedDate, entries: entries + [entry], rejects: rejects)
-        if let e = selectedEntry() { loadForm(e) }
+        let day = Calendar.current.startOfDay(for: selectedDate)
+        let start = min(entries.compactMap(\.endedAt).max() ?? day.addingTimeInterval(9 * 3600), day.addingTimeInterval(23.5 * 3600))
+        let entry = Entry(category: formCategory() ?? tracker.lastCategory ?? .maker, startedAt: start, endedAt: start.addingTimeInterval(1800))
+        tracker.save(entry)
+        select(entry)
         window?.makeFirstResponder(startPicker)
     }
 
     @objc private func deleteTapped() {
         applyTimer?.invalidate()
-        guard let i = selectedEntryIndex() else { return }
-        editingEntry = nil
-        var updated = entries
-        updated.remove(at: i)
-        tracker.replaceSessions(for: selectedDate, entries: updated, rejects: rejects)
+        if let editing { tracker.delete(editing) }
     }
 
     // MARK: - Form <-> Entry
 
-    private func selectedEntryIndex() -> Int? {
-        let row = tableView.selectedRow
-        guard row >= rejects.count, row - rejects.count < entries.count else { return nil }
-        return row - rejects.count
-    }
-
-    private func selectedEntry() -> TimeTracker.Entry? { selectedEntryIndex().map { entries[$0] } }
-
-    private func loadForm(_ e: TimeTracker.Entry) {
-        editingEntry = e
-        categorySegmented.selectedSegment = WorkCategory.allCases.firstIndex(of: e.category) ?? 0
-        setPicker(startPicker, minutes: e.startMinutes)
-        setPicker(endPicker, minutes: e.endMinutes)
+    private func loadForm(_ e: Entry) {
+        categorySegmented.selectedSegment = e.workCategory.flatMap(WorkCategory.allCases.firstIndex(of:)) ?? -1
+        setPicker(startPicker, minutes: e.minuteOfDay(e.startedAt))
+        setPicker(endPicker, minutes: e.minuteOfDay(e.endedAt ?? e.startedAt))
         updateFormState()
     }
 
-    private func formEntry() -> TimeTracker.Entry? {
+    private func formCategory() -> WorkCategory? {
         let segment = categorySegmented.selectedSegment
-        guard (0..<WorkCategory.allCases.count).contains(segment) else { return nil }
-        let (start, end) = formMinutes()
-        guard end > start else { return nil }
-        return TimeTracker.Entry(category: WorkCategory.allCases[segment], startMinutes: start, endMinutes: end)
+        return WorkCategory.allCases.indices.contains(segment) ? WorkCategory.allCases[segment] : nil
     }
 
-    private func formMinutes() -> (start: Int, end: Int) {
-        let start = minutes(from: startPicker)
-        var end = minutes(from: endPicker)
-        if end == 0, start > 0 { end = 24 * 60 } // 00:00 = end of day, matching the file format
-        return (start, end)
+    private func formEntry() -> Entry? {
+        guard let editing, let category = formCategory() else { return nil }
+        return editing.edited(category: category, startMinute: minute(from: startPicker), endMinute: minute(from: endPicker))
     }
 
-    private func minutes(from picker: NSDatePicker) -> Int {
+    private func minute(from picker: NSDatePicker) -> Int {
         let c = Calendar.current.dateComponents([.hour, .minute], from: picker.dateValue)
         return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
@@ -230,28 +204,25 @@ final class EditEntriesWindow: NSWindowController, NSTableViewDataSource, NSTabl
     }
 
     private func updateFormState() {
-        let hasSelection = selectedEntryIndex() != nil
-        if !hasSelection { editingEntry = nil }
         for control in [categorySegmented, startPicker, endPicker, durationField] as [NSControl] {
-            control.isEnabled = hasSelection
+            control.isEnabled = editing != nil
         }
-        deleteButton.isEnabled = hasSelection
+        deleteButton.isEnabled = editing != nil
         updateDerived()
     }
 
     private func updateDerived() {
-        let (start, end) = formMinutes()
-        let valid = end > start
+        let result = formEntry()
         if durationField.currentEditor() == nil {
-            durationField.stringValue = valid ? TimeTracker.durationString(TimeInterval((end - start) * 60)) : ""
+            durationField.stringValue = result.map(Self.durationText) ?? ""
         }
-        if editingEntry == nil {
-            statusLabel.stringValue = entries.isEmpty && rejects.isEmpty
+        if editing == nil {
+            statusLabel.stringValue = entries.isEmpty
                 ? "No entries — press + to add one"
                 : "Select an entry to edit it, changes save as you type"
             statusLabel.textColor = .tertiaryLabelColor
-        } else if !valid {
-            statusLabel.stringValue = "End must be after start (00:00 = end of day) — not saved"
+        } else if result == nil {
+            statusLabel.stringValue = "End must be after start — not saved"
             statusLabel.textColor = .systemRed
         } else if hasOverlap() {
             statusLabel.stringValue = "Entries overlap"
@@ -262,49 +233,51 @@ final class EditEntriesWindow: NSWindowController, NSTableViewDataSource, NSTabl
     }
 
     private func hasOverlap() -> Bool {
-        let sorted = entries.sorted { $0.startMinutes < $1.startMinutes }
-        for (a, b) in zip(sorted, sorted.dropFirst()) where a.endMinutes > b.startMinutes { return true }
-        return false
+        zip(entries, entries.dropFirst()).contains { $0.endedAt! > $1.startedAt }
     }
 
     private func updateTrackingLabel() {
         if Calendar.current.isDateInToday(selectedDate), let active = tracker.active {
-            trackingLabel.stringValue = "Tracking \(active.category.displayName) since \(TimeTracker.timeString(active.startTime)) — stop the tracker to edit it"
+            trackingLabel.stringValue = "Tracking \(active.displayName) since \(TimeTracker.timeString(active.startedAt)) — stop the tracker to edit it"
             trackingLabel.isHidden = false
         } else {
             trackingLabel.isHidden = true
         }
     }
 
-    private static func timeText(_ m: Int) -> String {
-        String(format: "%02d:%02d", (m / 60) % 24, m % 60)
+    private static func durationText(_ e: Entry) -> String {
+        // Between the minutes shown, so 09:00–09:30 never reads as 0:29.
+        func minute(_ date: Date) -> Double { (date.timeIntervalSince1970 / 60).rounded(.down) }
+        return TimeTracker.durationString((minute(e.endedAt!) - minute(e.startedAt)) * 60)
     }
 
-    private static func rowText(_ e: TimeTracker.Entry) -> String {
-        let duration = TimeTracker.durationString(TimeInterval((e.endMinutes - e.startMinutes) * 60))
-        return "\(timeText(e.startMinutes))–\(timeText(e.endMinutes)) (\(duration)) \(e.category.displayName)"
+    private static func rowText(_ e: Entry) -> String {
+        func clock(_ date: Date) -> String { String(format: "%02d:%02d", e.minuteOfDay(date) / 60, e.minuteOfDay(date) % 60) }
+        return "\(clock(e.startedAt))–\(clock(e.endedAt!)) (\(durationText(e))) \(e.displayName)"
     }
 
     // MARK: - Table
 
-    func numberOfRows(in tableView: NSTableView) -> Int { rejects.count + entries.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let isReject = row < rejects.count
-        let text = isReject ? rejects[row] : Self.rowText(entries[row - rejects.count])
-        let label = NSTextField(labelWithString: text)
+        let label = NSTextField(labelWithString: Self.rowText(entries[row]))
         label.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        label.textColor = isReject ? .tertiaryLabelColor : .labelColor
         label.lineBreakMode = .byTruncatingTail
         return label
     }
 
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { row >= rejects.count }
-
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !isApplyingEdit else { return }
+        guard !isReloading else { return }
+        let row = tableView.selectedRow
+        let chosen = entries.indices.contains(row) ? entries[row] : nil
         flushPendingEdit()
-        if let e = selectedEntry() { loadForm(e) } else { updateFormState() }
+        if let chosen {
+            select(entries.first { $0.id == chosen.id } ?? chosen)
+        } else {
+            editing = nil
+            updateFormState()
+        }
     }
 
     // MARK: - UI setup

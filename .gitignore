@@ -22,3 +22,12 @@ Package.resolved
 
 # Claude Code harness state
 .claude/
+
+# Working notes for features in progress
+.context/
+
+# Cloudflare sync worker
+node_modules/
+.wrangler/
+.dev.vars
+cloud/sync-worker/wrangler.local.toml

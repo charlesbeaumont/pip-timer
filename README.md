@@ -13,7 +13,7 @@
 A macOS menu-bar app that does two things in one click target:
 
 1. **Ambient standup signal.** A colored ring (green → amber → red) counts up since your last reset, so you notice when it's been a while and should stand up.
-2. **Simple time tracker** across four work modes — Maker, Manager, Reactive, Learning. Sessions written to a folder of your choosing as plain markdown.
+2. **Simple time tracker** across four work modes — Maker, Manager, Reactive, Learning. Works offline and syncs between your Macs through your own free Cloudflare Worker.
 
 No notifications other than the idle prompt, no main window, no Dock icon. Lives entirely in the menu bar.
 
@@ -68,24 +68,27 @@ Four fixed categories:
 | Reactive | Pink   | Slack catch-up, email triage, ad-hoc threads, async reviews |
 | Learning | Teal   | Deliberate reading, watching, courses, exploratory research |
 
-Click the menu bar item, pick a category to start. Pick another to switch (finalizes the previous session to markdown). Pick **Stop Tracker** to pause. App starts paused at launch. **Start Tracker (X)** at the top resumes whatever you tracked most recently.
+Click the menu bar item, pick a category to start. Pick another to switch (ends the previous one). Pick **Stop Tracker** to pause. **Start Tracker (X)** at the top resumes whatever you tracked most recently.
 
 Sessions under 30 seconds are ignored to filter accidental category switches — except when finalized via the idle prompt, which always commits.
 
-## Storage
+Forgot something? **Add entry…** adds time afterwards, **Edit entries…** changes or deletes what is there, one day at a time.
 
-- Pip starts with **no output directory configured** — tracking still works in-memory, but nothing is written to disk until you pick a folder.
-- Set the folder via **Configure → Output directory…** (opens a folder picker).
-- Completed sessions then append to `YYYY-MM-DD.md` **directly inside** the folder you chose — no subdirectories created.
-- Each file has `## Sessions` (one line per session) and `## Totals` (rewritten from sessions on each write).
-- Today / This week / This month totals appear in the menu, computed by reading the markdown back. The currently-active session is folded into the displayed totals in real time.
+## Storage and sync
+
+- Entries are kept in `~/Library/Application Support/Pip/pip.sqlite`. Everything works without a connection or an account.
+- Today / This week / This month totals are in the menu and include the running timer.
+- To use Pip on several Macs, deploy your own [sync worker](cloud/sync-worker/README.md) (free on Cloudflare) and connect the first Mac. On that Mac choose **Configure → Sync… → Copy Code for Another Mac**, then **Paste Code** on the next one.
+- All Macs show the same entries and the same running timer. Start on one, stop on another. If an entry is edited in two places, the last edit counts.
+- Changes are sent right away. Other Macs pick them up when you open the menu, on wake, and every minute.
+- The address and token are stored in the Keychain. macOS asks for permission the first time, and again after an update.
 
 ## Idle detection
 
 Two independent inactivity thresholds:
 
 **Idle threshold** (default 5 min) — only while tracking. When you stop touching the keyboard/mouse for this long, a notification appears with three actions:
-- **Stop at HH:MM** — finalize the session at the time activity actually stopped.
+- **Stop at inactivity time** — finalize the session at the time activity actually stopped.
 - **Continue tracking** — you were working (reading, on a call); session continues uninterrupted.
 - **Stop and resume now** — finalize at idle-start, start a fresh session of the same category at the current time.
 
@@ -104,9 +107,9 @@ Left or right click — both open the menu. There are no other primary actions: 
 ## Sleep / wake / quit
 
 - **Wake** → standup timer resets.
-- **Sleep** → if you're tracking, the session is finalized at sleep time (no 12-hour ghost sessions when you close the lid).
-- **Quit** → finalizes the active session cleanly.
-- **Hard kill** (`kill -9`) → leaks the active session. On next launch the app discards any orphan and starts paused (no retroactive guessing).
+- **Sleep** → if you were tracking and slept longer than the idle threshold, Pip asks what to do with the time.
+- **Quit** → stops the timer if it was started on this Mac.
+- **Crash or force quit** → on the next launch Pip asks whether to stop at the last moment it was alive, continue, or resume now.
 
 ## Releases
 
@@ -129,30 +132,11 @@ Menu bar managers enumerate status items at their own startup, so they only see 
 
 Long-term, enable Launch at Login on Pip so it's always up before the manager starts.
 
-## Files
-
-```
-project.yml                                 XcodeGen spec
-Sources/
-  main.swift                                entry point
-  AppDelegate.swift                         lifecycle, display update, menu actions
-  AppDelegate+Menu.swift                    menu construction (all the buildMenu plumbing)
-  AppDelegate+IdleNotifications.swift       UNUserNotificationCenter setup + delegate
-  StatusItemRenderer.swift                  ring/dot drawing + SF Symbol loader
-  TimerController.swift                     standup elapsed, color logic, interval
-  TimeTracker.swift                         active session, persistence, markdown writer
-  TimeAggregator.swift                      parse markdown, sum per category
-  IdleWatcher.swift                         polls HIDIdleTime, fires idle + break callbacks
-  Category.swift                            WorkCategory enum + color/icon per category
-  Defaults.swift                            UserDefaults key constants
-  Info.plist                                LSUIElement=true
-```
-
-Total Swift: ~1000 lines.
+See [CLAUDE.md](CLAUDE.md) for the code layout and [docs/adr](docs/adr/README.md) for the technical decisions.
 
 ## Contributing
 
-Pip is a personal app shared as-is. Issues and pull requests are welcome, but there's no roadmap and no commitment to expand scope — see [CLAUDE.md](CLAUDE.md) for the explicit "out of scope" list. The constraints are the point.
+Pip is a personal app shared as-is. Issues and pull requests are welcome, but there's no roadmap and no commitment to expand scope — see [docs/product.md](docs/product.md) for the explicit "out of scope" list. The constraints are the point.
 
 ## License
 

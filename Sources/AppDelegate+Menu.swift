@@ -15,7 +15,7 @@ extension AppDelegate {
     }
 
     private func addActionsItems() {
-        if tracker.isTracking {
+        if tracker.active != nil {
             let item = NSMenuItem(title: "Stop Tracker", action: #selector(menuStopTracking), keyEquivalent: "")
             item.target = self
             item.image = StatusItemRenderer.symbol("stop.fill")
@@ -51,7 +51,7 @@ extension AppDelegate {
             item.target = self
             item.tag = index
             item.image = StatusItemRenderer.symbol(category.symbolName)
-            if tracker.active?.category == category { item.state = .on }
+            if tracker.active?.workCategory == category { item.state = .on }
             menu.addItem(item)
         }
     }
@@ -63,28 +63,13 @@ extension AppDelegate {
         let saved = self.menu
         self.menu = totalsMenu
 
-        let cal = Calendar.current
-        let now = Date()
-        let todayStart = cal.startOfDay(for: now)
-        let weekStart = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? todayStart
-        let monthStart = cal.dateInterval(of: .month, for: now)?.start ?? todayStart
-        let todayTotals = mergedTotals(TimeAggregator.totalsForToday(), rangeStart: todayStart)
-        let weekTotals = mergedTotals(TimeAggregator.totalsForWeek(), rangeStart: weekStart)
-        let monthTotals = mergedTotals(TimeAggregator.totalsForMonth(), rangeStart: monthStart)
-
-        addTotalsSection(title: "Today", totals: todayTotals, showGrandTotal: true)
-        let weekItem = NSMenuItem(title: "This week (incl. today):  " + inlineTotals(weekTotals), action: nil, keyEquivalent: "")
+        addTotalsSection(title: "Today", totals: tracker.totals(for: .day), showGrandTotal: true)
+        let weekItem = NSMenuItem(title: "This week (incl. today):  " + inlineTotals(tracker.totals(for: .weekOfYear)), action: nil, keyEquivalent: "")
         weekItem.isEnabled = false
         totalsMenu.addItem(weekItem)
-        let monthItem = NSMenuItem(title: "This month (incl. today): " + inlineTotals(monthTotals), action: nil, keyEquivalent: "")
+        let monthItem = NSMenuItem(title: "This month (incl. today): " + inlineTotals(tracker.totals(for: .month)), action: nil, keyEquivalent: "")
         monthItem.isEnabled = false
         totalsMenu.addItem(monthItem)
-        totalsMenu.addItem(.separator())
-        let openLog = NSMenuItem(title: "Open today's tracking log", action: #selector(menuOpenLog), keyEquivalent: "")
-        openLog.target = self
-        openLog.image = StatusItemRenderer.symbol("doc.text")
-        totalsMenu.addItem(openLog)
-
         self.menu = saved
         totalsItem.submenu = totalsMenu
         menu.addItem(totalsItem)
@@ -148,10 +133,10 @@ extension AppDelegate {
         intervalItem.submenu = intervalMenu
         menu.addItem(intervalItem)
 
-        let dirItem = NSMenuItem(title: "Output directory…", action: #selector(menuPickOutputDirectory), keyEquivalent: "")
-        dirItem.target = self
-        dirItem.image = StatusItemRenderer.symbol("folder")
-        menu.addItem(dirItem)
+        let syncItem = NSMenuItem(title: sync.problem == nil ? "Sync…" : "Sync… (not working)", action: #selector(menuSync), keyEquivalent: "")
+        syncItem.target = self
+        syncItem.image = StatusItemRenderer.symbol("arrow.triangle.2.circlepath")
+        menu.addItem(syncItem)
 
         let about = NSMenuItem(title: "About Pip", action: #selector(menuAbout), keyEquivalent: "")
         about.target = self
@@ -215,15 +200,5 @@ extension AppDelegate {
 
     private func inlineTotals(_ totals: [WorkCategory: TimeInterval]) -> String {
         WorkCategory.allCases.map { c in "\(c.displayName) \(TimeTracker.durationString(totals[c] ?? 0))" }.joined(separator: " · ")
-    }
-
-    private func mergedTotals(_ base: [WorkCategory: TimeInterval], rangeStart: Date) -> [WorkCategory: TimeInterval] {
-        guard let active = tracker.active else { return base }
-        let effectiveStart = max(active.startTime, rangeStart)
-        let elapsed = Date().timeIntervalSince(effectiveStart)
-        guard elapsed > 0 else { return base }
-        var merged = base
-        merged[active.category, default: 0] += elapsed
-        return merged
     }
 }
