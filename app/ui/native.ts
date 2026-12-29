@@ -1,0 +1,56 @@
+import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core'
+import { listen as tauriListen } from '@tauri-apps/api/event'
+import type { DateText } from './dates.ts'
+import type { Block, Category, Day } from './stats.ts'
+
+export type Sync = { connected: boolean; lastSyncedAt: number | null; problem: string | null }
+export type View = {
+  today: DateText
+  /** 0 is Monday. */
+  weekStarts: number
+  active: { category: string; startedAt: number } | null
+  lastCategory: string | null
+  categories: Category[]
+  sync: Sync
+  days: Day[]
+  blocks: Block[]
+}
+export type Edit = { category: string; start: number; end: number }
+export type CategoryEdit = Pick<Category, 'name' | 'icon' | 'color' | 'wellSpent'> & { id: string | null }
+/** Times in seconds. */
+export type Preferences = { launchAtLogin: boolean; standUpAfter: number; breakAfter: number; idleAfter: number; version: string }
+
+const invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+  if (import.meta.env.DEV && !isTauri()) return (await import('./sample.ts')).answer(command, args) as T
+  return tauriInvoke<T>(command, args)
+}
+
+const listen = <T>(event: string, handler: (payload: T) => void) => {
+  if (!isTauri()) return () => {}
+  const stop = tauriListen<T>(event, ({ payload }) => handler(payload))
+  return () => void stop.then((s) => s())
+}
+
+/** The Rust side: everything that touches entries, the timer or macOS. */
+export const pip = {
+  view: (day: DateText | null) => invoke<View>('view', { day }),
+  start: (category: string) => invoke<void>('start', { category }),
+  stop: () => invoke<void>('stop'),
+  /** These return false when the entry would end before it starts. */
+  add: (day: DateText, edit: Edit) => invoke<boolean>('add_entry', { day, ...edit }),
+  edit: (id: string, edit: Edit) => invoke<boolean>('edit_entry', { id, ...edit }),
+  delete: (id: string) => invoke<boolean>('delete_entry', { id }),
+  /** False when the name is in use. */
+  saveCategory: (edit: CategoryEdit) => invoke<boolean>('save_category', { edit }),
+  orderCategories: (ids: string[]) => invoke<boolean>('order_categories', { ids }),
+  removeCategory: (id: string) => invoke<boolean>('remove_category', { id }),
+  preferences: () => invoke<Preferences>('preferences'),
+  setLaunchAtLogin: (on: boolean) => invoke<void>('set_launch_at_login', { on }),
+  setAfter: (what: 'standUp' | 'break' | 'idle', seconds: number) => invoke<void>('set_after', { what, seconds }),
+  syncNow: () => invoke<void>('sync_now'),
+  connect: () => invoke<void>('connect'),
+  copyCode: () => invoke<boolean>('copy_code'),
+  disconnect: () => invoke<void>('disconnect'),
+  drawn: () => invoke<void>('drawn'),
+  onChange: (handler: () => void) => listen<null>('changed', handler),
+}

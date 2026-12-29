@@ -1,5 +1,27 @@
 # Pip — agent notes
 
+> **Moving to Tauri** (ADR-0002). `app/` holds the new app, which replaces everything in `Sources/`. Until the switch it runs as "Pip Dev" with its own data. The rest of this file describes the Swift app, except the next section. New work goes in `app/`. Fix bugs in `Sources/` only when asked.
+
+## The new app (`app/`)
+
+```
+core/      pip-core: entries, timer rules, prompts, totals, sync. No macOS, no Tauri. Time is passed in as `now`.
+desktop/   the Mac app: menu bar item and menu (objc2), prompts, Keychain, UserDefaults, window, commands
+ui/        the page in the window (React). stats.ts and dates.ts do the figures, native.ts talks to Rust
+```
+
+- Commands, in `app`: `pnpm dev` builds Pip Dev into `target/release/bundle/macos`, `pnpm ui` runs the page in a browser with made-up data (`?empty` for no data), `pnpm test` tests the figures, `cargo test -p pip-core` the rules.
+- `scripts/test-app.sh [folder]` builds "Pip Check", which drives its own menu, window and Keychain, and saves pictures of the window in that folder. `scripts/test-sync.sh` runs several devices against a local Worker. For the old app: `scripts/test-app-swift.sh` and `scripts/test-sync.sh swift`.
+- Entries and categories are only changed through `Pip::change`, which redraws, tells the window and syncs. `Tracker` lives on the main thread, `BackgroundSync` on its own.
+- The page gets everything from one command, `view`, and asks again after a `changed` event. Rust adds up time per day, the page turns that into shares, because what counts as well spent is a click away.
+- Categories are data, not code (ADR-0003). Refer to them by id. `Tracker::categories` gives the ones to pick from, `all_categories` also removed ones.
+- An icon needs both an SF Symbol for the menu and a Lucide icon for the window, see `ui/icons.tsx`.
+- Second Brain (`apps/web`) is the example for how settings, popovers, footer buttons and shortcuts look and behave.
+- Nothing in the window may move when going to another date. Keep the space of things that come and go.
+- The window is made hidden when the menu opens and is hidden when closed, never destroyed. That keeps opening it instant.
+- macOS refuses notifications for an app that runs from `/private/tmp`, and a Focus mode silences them unless Pip is allowed in that Focus.
+- Times in the page are text fields, because WebKit's own time field ignores the 24-hour setting.
+
 ## What this is
 
 Single-user macOS menu-bar app, two features sharing one menu bar item:
@@ -59,8 +81,8 @@ xcodegen generate
   xcrun -sdk macosx swiftc -typecheck Sources/*.swift Sources/Sync/*.swift
   ```
 - Full build: `xcodegen generate && xcodebuild -project Pip.xcodeproj -scheme Pip build`, or open in Xcode and ⌘R.
-- Sync tests: `scripts/test-sync.sh` runs several simulated devices against a local Worker (first run `pnpm install` in `cloud/sync-worker`).
-- App tests: `scripts/test-app.sh` drives menu actions, prompts, totals and editing against a throwaway database.
+- Sync tests: `scripts/test-sync.sh swift` runs several simulated devices against a local Worker (first run `pnpm install` in `cloud/sync-worker`).
+- App tests: `scripts/test-app-swift.sh` drives menu actions, prompts, totals and editing against a throwaway database.
 - App icon: `scripts/icon.sh [variant]` redraws every size from `scripts/icon-pip.swift`. Don't edit the PNGs by hand. The mark is a pair of hyoshigi, wooden clappers struck to mark time in Japan. One mark, one ink, on washi paper, in named traditional Japanese colours, same style as Cassini and Second Brain.
 - Notifications, the menu bar item and the windows have no tests. Check those by running the app.
 

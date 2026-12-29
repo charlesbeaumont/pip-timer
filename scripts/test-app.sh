@@ -1,31 +1,28 @@
 #!/usr/bin/env bash
-# Run the app's own logic (menu actions, prompts, totals, editing) against a
-# throwaway database, in a bundle of its own so Pip's settings are not touched.
+# Build Pip Check, a copy of the app with its own name and data, and let it
+# drive its own menu, window and prompts. Pip itself is not touched.
 #
-# Usage: scripts/test-app.sh
+# Usage: scripts/test-app.sh [folder for pictures of the window]
+# Requires: pnpm install in app
 
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../app"
 
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-APP="$WORK/PipTests.app/Contents"
-mkdir -p "$APP/MacOS"
-cat >"$APP/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>com.charlesbeaumont.PipTests</string>
-  <key>CFBundleExecutable</key><string>PipTests</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>LSUIElement</key><true/>
-</dict></plist>
-PLIST
+export PIP_SNAPSHOTS="${1:-}"
+[[ -n "$PIP_SNAPSHOTS" ]] || unset PIP_SNAPSHOTS
+LOG="$(mktemp)"
+trap 'rm -f "$LOG"' EXIT
 
-SOURCES=()
-for file in Sources/*.swift Sources/Sync/*.swift; do
-  [[ "$file" == Sources/main.swift ]] || SOURCES+=("$file")
-done
-xcrun -sdk macosx swiftc -swift-version 5 "${SOURCES[@]}" Tests/App/main.swift -o "$APP/MacOS/PipTests"
-codesign -fs - "$WORK/PipTests.app" 2>/dev/null
+pnpm run check >"$LOG" 2>&1 || { cat "$LOG"; exit 1; }
+APP="target/debug/bundle/macos/Pip Check.app/Contents/MacOS/pip"
 
-PIP_TEST_DIR="$WORK" "$APP/MacOS/PipTests"
+rm -rf "$HOME/Library/Application Support/Pip Check"
+defaults delete com.charlesbeaumont.PipCheck >/dev/null 2>&1 || true
+
+"$APP"
+"$APP" crash
+sqlite3 "$HOME/Library/Application Support/Pip Check/pip.sqlite" \
+  "SELECT count(*) FROM entries WHERE deleted = 0 AND ended_at IS NULL" | grep -qx 0 \
+  && echo "  ok    quitting stops the timer" || { echo "  FAIL  quitting stops the timer"; exit 1; }
+echo
+echo "All passed"
