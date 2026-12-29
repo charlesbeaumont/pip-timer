@@ -1,6 +1,6 @@
 # Pip sync worker
 
-Keeps Pip's entries in Cloudflare D1 so devices can sync. See [ADR-0001](../../docs/adr/0001-local-first-entries-synced-through-a-worker.md).
+Keeps Pip's entries and categories in Cloudflare D1 so devices can sync. See [ADR-0001](../../docs/adr/0001-local-first-entries-synced-through-a-worker.md) and [ADR-0003](../../docs/adr/0003-categories-are-synced-data.md). After a change to `schema.sql`, run it on the database before deploying.
 
 ## First deploy
 

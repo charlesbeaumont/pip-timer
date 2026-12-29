@@ -7,6 +7,8 @@ Lightweight record of durable technical decisions: how Pip is built and why. Wha
 | ID | Decision | Status | Date | Scope |
 | -- | -------- | ------ | ---- | ----- |
 | [ADR-0001](./0001-local-first-entries-synced-through-a-worker.md) | Entries live in local SQLite and sync through one Worker endpoint, last edit wins | Proposed | 2026-12-28 | Architecture |
+| [ADR-0002](./0002-one-tauri-app-with-a-rust-core.md) | One Tauri app with a Rust core and a React window replaces the Swift app | Accepted | 2026-12-28 | Architecture |
+| [ADR-0003](./0003-categories-are-synced-data.md) | Categories are rows that every sync exchanges in full | Proposed | 2026-12-29 | Architecture |
 
 ## How we track ADRs
 

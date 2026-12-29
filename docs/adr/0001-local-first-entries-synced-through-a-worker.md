@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-28
 - **Scope:** Architecture
+- **Amended by:** ADR-0003, which adds a table for categories
 
 ## Context
 
