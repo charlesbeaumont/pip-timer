@@ -30,6 +30,7 @@ pub struct View {
     /// Every day the figures of the chosen one need, oldest first.
     days: Vec<Day>,
     blocks: Vec<Block>,
+    can_undo: bool,
 }
 
 #[derive(Serialize)]
@@ -62,6 +63,7 @@ fn look(pip: &crate::pip::Pip, day: Option<Date>) -> Answer<View> {
         sync: pip.ivars().sync.status(),
         days: tracker.days(first, next, now).map_err(text)?,
         blocks: tracker.blocks(day, now).map_err(text)?,
+        can_undo: tracker.can_undo(),
     })
 }
 
@@ -75,20 +77,27 @@ pub fn stop() {
     with_pip(|pip| pip.stop());
 }
 
-/// Returns false when the entry would end before it starts.
+/// Returns its id, or nothing when it would end before it starts.
 #[tauri::command]
-pub fn add_entry(day: Date, category: &str, start: u16, end: u16) -> Answer<bool> {
+pub fn add_entry(day: Date, category: &str, start: u16, end: u16) -> Answer<Option<String>> {
     changing(|t| t.add_entry(day, category, start, end, &place(), now_ms()))
 }
 
+/// Returns false when the times are not possible.
 #[tauri::command]
-pub fn edit_entry(id: &str, category: &str, start: u16, end: u16) -> Answer<bool> {
-    changing(|t| t.edit_entry(id, category, start, end, now_ms()))
+pub fn edit_entry(id: &str, edit: EntryEdit) -> Answer<bool> {
+    changing(|t| t.edit_entry(id, &edit, now_ms()))
 }
 
 #[tauri::command]
-pub fn delete_entry(id: &str) -> Answer<bool> {
-    changing(|t| t.delete_entry(id, now_ms()).map(|_| true))
+pub fn delete_entry(id: &str) -> Answer<()> {
+    changing(|t| t.delete_entry(id, now_ms()))
+}
+
+/// Returns the day of the entry it changed back.
+#[tauri::command]
+pub fn undo() -> Answer<Option<Date>> {
+    changing(|t| t.undo(now_ms()))
 }
 
 /// Returns false when the name is empty, too long or in use.
@@ -98,8 +107,8 @@ pub fn save_category(edit: CategoryEdit) -> Answer<bool> {
 }
 
 #[tauri::command]
-pub fn order_categories(ids: Vec<String>) -> Answer<bool> {
-    changing(|t| t.order_categories(&ids, now_ms()).map(|_| true))
+pub fn order_categories(ids: Vec<String>) -> Answer<()> {
+    changing(|t| t.order_categories(&ids, now_ms()))
 }
 
 /// Returns false for the only one left.
@@ -108,8 +117,8 @@ pub fn remove_category(id: &str) -> Answer<bool> {
     changing(|t| t.remove_category(id, now_ms()))
 }
 
-fn changing(change: impl FnOnce(&mut Tracker) -> Result<bool>) -> Answer<bool> {
-    with_pip(|pip| Some(pip.change(change))).unwrap_or(Ok(false)).map_err(text)
+fn changing<T: Default>(change: impl FnOnce(&mut Tracker) -> Result<T>) -> Answer<T> {
+    with_pip(|pip| Some(pip.change(change))).unwrap_or(Ok(T::default())).map_err(text)
 }
 
 #[derive(Serialize)]

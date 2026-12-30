@@ -64,6 +64,11 @@ impl Store {
         Ok(select(&self.db(), "WHERE id = ?1 AND deleted = 0", [id])?.pop())
     }
 
+    /// Also finds a deleted one.
+    pub fn any_entry(&self, id: &str) -> Result<Option<Entry>> {
+        Ok(select(&self.db(), "WHERE id = ?1", [id])?.pop())
+    }
+
     /// Starts a timer and ends the one that ran.
     pub fn start(&self, category: &str, at: i64, zone: &TimeZone, now: i64) -> Result<Entry> {
         let entry = Entry::new(category, at, None, zone);

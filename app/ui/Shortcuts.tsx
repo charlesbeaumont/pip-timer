@@ -6,6 +6,7 @@ const SHORTCUTS = [
   ['t', 'Now'],
   ['s', 'Start / stop'],
   ['c', 'New entry'],
+  ['⌘Z', 'Undo'],
   ['m', 'Settings'],
   ['?', 'Shortcuts'],
   ['Esc', 'Close'],

@@ -8,7 +8,7 @@ use jiff::ToSpan;
 use serde::Serialize;
 
 use crate::entry::{minute_of_day, zoned};
-use crate::{category, Category, CategoryEdit, Entry, Result, Store};
+use crate::{category, Category, CategoryEdit, Entry, EntryEdit, Result, Store};
 
 pub const MINIMUM_SESSION_MS: i64 = 30_000;
 pub const HEARTBEAT_MS: i64 = 10_000;
@@ -87,11 +87,13 @@ pub struct Tracker {
     /// do with the time since. Ending the timer before that ends it here.
     last_alive_before_crash: Option<i64>,
     prompt: Option<Prompt>,
+    /// How entries were before each change since launch. None when it was added.
+    undo: Vec<(String, Option<Entry>)>,
 }
 
 impl Tracker {
     pub fn new(store: Arc<Store>, settings: Box<dyn Settings>) -> Result<Self> {
-        let mut tracker = Tracker { store, settings, active: None, categories: Vec::new(), last_alive_before_crash: None, prompt: None };
+        let mut tracker = Tracker { store, settings, active: None, categories: Vec::new(), last_alive_before_crash: None, prompt: None, undo: Vec::new() };
         tracker.refresh()?;
         if tracker.started_here() {
             tracker.last_alive_before_crash = tracker.settings.last_alive_at().or(tracker.active.as_ref().map(|e| e.started_at));
@@ -230,23 +232,55 @@ impl Tracker {
 
     // MARK: Entries
 
-    /// Returns false when the entry would end before it starts.
-    pub fn add_entry(&mut self, day: Date, category: &str, start: u16, end: u16, place: &Place, now: i64) -> Result<bool> {
-        let Some(entry) = Entry::on(day, category, start, end, &place.zone) else { return Ok(false) };
+    /// Returns its id, or None when it would end before it starts.
+    pub fn add_entry(&mut self, day: Date, category: &str, start: u16, end: u16, place: &Place, now: i64) -> Result<Option<String>> {
+        let Some(entry) = Entry::on(day, category, start, end, &place.zone) else { return Ok(None) };
         self.edit(|t| t.store.save(&entry, now))?;
-        Ok(true)
+        self.undo.push((entry.id.clone(), None));
+        Ok(Some(entry.id))
     }
 
-    /// Returns false when the entry would end before it starts, or is gone.
-    pub fn edit_entry(&mut self, id: &str, category: &str, start: u16, end: u16, now: i64) -> Result<bool> {
-        let Some(entry) = self.store.entry(id)?.and_then(|e| e.edited(category, start, end)) else { return Ok(false) };
+    /// Returns false when the times are not possible, or the entry is gone.
+    pub fn edit_entry(&mut self, id: &str, edit: &EntryEdit, now: i64) -> Result<bool> {
+        let Some(before) = self.store.entry(id)? else { return Ok(false) };
+        let Some(entry) = before.edited(edit, now) else { return Ok(false) };
+        if entry == before {
+            return Ok(true);
+        }
         self.edit(|t| t.store.save(&entry, now))?;
+        if entry.ended_at.is_none() {
+            self.settings.set_last_category(&entry.category);
+        }
+        self.undo.push((entry.id, Some(before)));
         Ok(true)
     }
 
     pub fn delete_entry(&mut self, id: &str, now: i64) -> Result<()> {
         let Some(entry) = self.store.entry(id)? else { return Ok(()) };
-        self.edit(|t| t.store.delete(&entry, now))
+        self.edit(|t| t.store.delete(&entry, now))?;
+        self.undo.push((entry.id.clone(), Some(entry)));
+        Ok(())
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Takes back the last add, edit or delete, and returns the day it was on.
+    pub fn undo(&mut self, now: i64) -> Result<Option<Date>> {
+        while let Some((id, before)) = self.undo.pop() {
+            let Some(current) = self.store.any_entry(&id)? else { continue };
+            let entry = match before {
+                None => Entry { deleted: true, ..current },
+                // Its timer was stopped too soon to keep, there is nothing to go back to.
+                Some(before) if before.ended_at.is_none() && current.deleted => continue,
+                // Never starts a timer again that was stopped since.
+                Some(before) => Entry { ended_at: before.ended_at.or(current.ended_at), ..before },
+            };
+            self.edit(|t| t.store.save(&entry, now))?;
+            return Ok(Some(zoned(entry.started_at, &entry.zone()).date()));
+        }
+        Ok(None)
     }
 
     // MARK: Categories

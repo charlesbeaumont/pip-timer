@@ -6,8 +6,9 @@ import { pip, type Preferences, type Sync, type View } from './native.ts'
 import { Dialog } from './overlays.tsx'
 import { Switch } from './parts.tsx'
 import type { Category } from './stats.ts'
+import { FAMILIES, MODES, savedLook, setLook, THEMES, type Look } from './themes.ts'
 
-const TABS = ['Categories', 'General', 'Sync'] as const
+const TABS = ['Categories', 'Appearance', 'General', 'Sync'] as const
 export type Tab = (typeof TABS)[number]
 
 export const Settings = ({ initial, view, reload, close }: { initial: Tab; view: View; reload: () => Promise<void>; close: () => void }) => {
@@ -24,6 +25,7 @@ export const Settings = ({ initial, view, reload, close }: { initial: Tab; view:
       header={TABS.map((name) => <button key={name} type="button" className="tab" aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}
     >
       {tab === 'Categories' && <Categories categories={view.categories} reload={reload} />}
+      {tab === 'Appearance' && <Appearance />}
       {tab === 'General' && <General />}
       {tab === 'Sync' && <SyncSettings sync={view.sync} reload={reload} />}
     </Dialog>
@@ -115,6 +117,40 @@ const Categories = ({ categories, reload }: { categories: Category[]; reload: ()
       </ul>
       <button type="button" className="soft add" onClick={(event) => setOpen(open && !open.category ? null : { anchor: event.currentTarget })}>+ New</button>
       {open && <CategoryPopover key={open.category?.id ?? 'new'} {...open} categories={categories} reload={reload} close={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+const Appearance = () => {
+  const [look, setLookState] = useState(savedLook)
+  const choose = (change: Partial<Look>) => {
+    const next = { ...savedLook(), ...change }
+    setLook(next)
+    setLookState(next)
+  }
+  return (
+    <div className="content lines">
+      <div className="themes" role="group" aria-label="Theme">
+        {FAMILIES.map((family) => (
+          <button key={family} type="button" aria-pressed={look.family === family} onClick={() => choose({ family })}>
+            <span className="preview">
+              {[THEMES[family].light, THEMES[family].dark].map((colors) => (
+                <span key={colors.bg} style={{ background: colors.bg }}>
+                  <i style={{ width: '72%', background: colors.fg }} />
+                  <i style={{ width: '54%', background: colors.ink }} />
+                  <i style={{ width: '32%', background: colors.rest }} />
+                </span>
+              ))}
+            </span>
+            {family}
+          </button>
+        ))}
+      </div>
+      <div className="modes" role="group" aria-label="Light or dark">
+        {MODES.map((mode, i) => (
+          <button key={mode} type="button" className={i ? 'soft' : 'soft first'} aria-pressed={look.mode === mode} onClick={() => choose({ mode })}>{mode[0]!.toUpperCase() + mode.slice(1)}</button>
+        ))}
+      </div>
     </div>
   )
 }

@@ -1,39 +1,7 @@
-/* Washi, one of Second Brain's themes, with its greys darkened until they read well. */
+/* The colours come from themes.ts. */
 :root {
-  color-scheme: light dark;
-  --bg: #f9f5ec;
-  --surface: #fffdf8;
-  --hover: #f0eadd;
-  --active: #e6decd;
-  --shadow: 0 8px 24px rgb(20 16 12 / 0.12), 0 1px 3px rgb(20 16 12 / 0.08);
-  --line: #e6dece;
-  --fg: #2b2520;
-  --secondary: #675d52;
-  --dim: #776e62;
-  --rest: #958a7c;
-  --ink: #9a4b34;
-  --on-ink: #fffdf8;
-  --danger: #b3261e;
   --label: 112px;
   --time: 64px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161311;
-    --surface: #1f1b18;
-    --hover: #292420;
-    --active: #352e29;
-    --shadow: 0 12px 28px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.35);
-    --line: #2e2823;
-    --fg: #efe8de;
-    --secondary: #aea297;
-    --dim: #897e74;
-    --rest: #786d63;
-    --ink: #d0806a;
-    --on-ink: #161311;
-    --danger: #f07567;
-  }
 }
 
 *,
@@ -668,86 +636,124 @@ nav [aria-current] {
 }
 
 .entry {
-  width: calc(100% + 16px);
   display: flex;
   align-items: center;
-  gap: 12px;
   min-height: 28px;
-  margin: 0 -8px;
+  margin: 0 -5px;
+  border-radius: 6px;
+}
+
+.field + .dim {
+  margin-right: 3px;
+}
+
+.entry:hover,
+.entry:focus-within {
+  background: var(--hover);
+}
+
+/* Reads as text until it is clicked. */
+.field {
+  flex: none;
+  width: 47px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: var(--secondary);
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+
+span.field {
+  cursor: default;
+}
+
+.field.length {
+  width: 62px;
+  font-size: 12px;
+  text-align: right;
+}
+
+button.field {
+  flex: 0 1 auto;
+  width: auto;
+  margin: 0 auto 0 10px;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.field:not(:disabled):hover,
+.field[aria-expanded='true'] {
+  background: var(--active);
+}
+
+.field:focus {
+  outline: none;
+  border-color: var(--ink);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.entry .time {
+  padding-right: 5px;
+  font-size: 12px;
+}
+
+.entry .remove {
+  display: flex;
+  padding: 4px;
+  border-radius: 5px;
+  color: var(--dim);
+  opacity: 0;
+}
+
+.entry:hover .remove,
+.remove:focus-visible {
+  opacity: 1;
+}
+
+.entry .remove:hover {
+  background: var(--active);
+  color: var(--danger);
+}
+
+.action > * + * {
+  margin-left: 14px;
+}
+
+.popover.menu {
+  width: 180px;
+  padding: 4px;
+}
+
+.menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 28px;
   padding: 0 8px;
   border-radius: 6px;
 }
 
-.entry:not(:disabled):hover,
-.entry[aria-expanded='true'] {
+.menu button:hover,
+.menu button:focus-visible {
+  outline: none;
   background: var(--hover);
 }
 
-.entry .clock {
-  flex: 0 0 96px;
-  color: var(--secondary);
-}
-
-.entry .time {
-  margin-left: auto;
-  font-size: 12px;
-}
-
-.editor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  padding: 8px 0 14px;
-}
-
-.choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-left: -8px;
-}
-
-.choice button {
-  padding: 3px 8px;
-  border-radius: 6px;
-  color: var(--secondary);
-}
-
-.choice button:hover {
-  color: var(--fg);
-}
-
-.choice [aria-pressed='true'] {
-  background: var(--hover);
-  color: var(--fg);
-}
-
-.times,
-.buttons {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.menu [aria-checked='true'] {
+  font-weight: 500;
 }
 
 .buttons {
-  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
   gap: 14px;
-}
-
-.buttons .last {
-  margin-left: auto;
-}
-
-input:not([type]) {
-  width: 58px;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  text-align: center;
 }
 
 /* Settings, shortcuts and the category popover */
@@ -889,6 +895,59 @@ kbd {
   font-weight: 500;
 }
 
+[aria-pressed='true'].soft {
+  background: var(--active);
+  color: var(--fg);
+}
+
+.modes {
+  display: flex;
+  gap: 2px;
+  padding-top: 14px;
+}
+
+.themes {
+  display: flex;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.themes button {
+  flex: 1;
+  min-width: 0;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.themes button:hover,
+.themes [aria-pressed='true'] {
+  color: var(--fg);
+}
+
+.preview {
+  display: flex;
+  margin-bottom: 7px;
+  border: 1px solid var(--active);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+[aria-pressed='true'] > .preview {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink);
+}
+
+.preview > span {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  padding: 12px 10px;
+}
+
+.preview i {
+  height: 4px;
+  border-radius: 99px;
+}
+
 .soft.first {
   margin-left: -8px;
 }
@@ -1020,6 +1079,8 @@ select {
   padding: 2px;
   border: 0;
   background: none;
+  color: inherit;
+  font: inherit;
   font-weight: 500;
   text-align: left;
   outline: none;

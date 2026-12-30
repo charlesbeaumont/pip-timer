@@ -40,6 +40,19 @@ export const range = (days: Day[], from: DateText, count: number): Day[] => {
   return days.slice(Math.max(0, start), Math.max(0, start + count))
 }
 
+const SHORTEST_GAP = 5
+
+/** Where a forgotten entry most likely belongs: the last hour before `until` without one. */
+export const freeTime = (blocks: Block[], until: number): { start: number; end: number } => {
+  const busy = blocks.filter((b) => b.from < until)
+  for (let i = busy.length; i >= 0; i--) {
+    const end = busy[i]?.from ?? until
+    const start = Math.max(end - 60, 0, ...busy.slice(0, i).map((b) => b.to))
+    if (end - start >= SHORTEST_GAP) return { start, end }
+  }
+  return { start: Math.max(0, until - 60), end: Math.max(1, until) }
+}
+
 export type Point = { label: DateText; share: number | null }
 
 export const weekly = (days: Day[], lastWeek: DateText, weeks: number, counts: WellSpent): Point[] =>
@@ -58,16 +71,26 @@ export const monthly = (days: Day[], lastMonth: DateText, months: number, counts
 
 /** The share over the day so far, after every five minutes of tracked time. Not rounded, or the line gets steps. */
 export const throughDay = (blocks: Block[], counts: WellSpent): { minute: number; share: number }[] => {
-  const points = []
-  let [tracked, good] = [0, 0]
+  const steps = []
   for (const block of blocks) {
-    for (let minute = block.from; minute < block.to; minute += 5) {
-      const step = Math.min(5, block.to - minute)
-      tracked += step
-      if (counts.has(block.category)) good += step
-      // The first minutes jump between 0 and 100 and say nothing.
-      if (tracked >= 30) points.push({ minute: minute + step, share: (100 * good) / tracked })
+    let from = block.from
+    while (from < block.to) {
+      const to = Math.min(from - (from % 5) + 5, block.to)
+      steps.push({ to, length: to - from, isGood: counts.has(block.category) })
+      from = to
     }
+  }
+  // Entries can overlap, and the line may not go back in time or jump within a minute.
+  steps.sort((a, b) => a.to - b.to)
+  const points: { minute: number; share: number }[] = []
+  let [tracked, good] = [0, 0]
+  for (const { to, length, isGood } of steps) {
+    tracked += length
+    if (isGood) good += length
+    // The first minutes jump between 0 and 100 and say nothing.
+    if (tracked < 30) continue
+    if (points.at(-1)?.minute === to) points.pop()
+    points.push({ minute: to, share: (100 * good) / tracked })
   }
   return points
 }

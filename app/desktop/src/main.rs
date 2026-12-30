@@ -26,6 +26,7 @@ fn main() {
             commands::add_entry,
             commands::edit_entry,
             commands::delete_entry,
+            commands::undo,
             commands::save_category,
             commands::order_categories,
             commands::remove_category,

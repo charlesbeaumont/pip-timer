@@ -32,6 +32,14 @@ export const minuteOf = (text: string): number | null => {
   if (!hours || Number(hours) > 23 || Number(minutes) > 59) return null
   return Number(hours) * 60 + Number(minutes)
 }
+/** Reads 45, 45m, 1h, 1:30, 1h 30m and 1.5h. A number alone is minutes. Null when it is not a length. */
+export const lengthOf = (text: string): number | null => {
+  const typed = text.trim().toLowerCase().replace(',', '.')
+  const [, only, unit] = typed.match(/^(\d+(?:\.\d+)?)\s*(h|m)?$/) ?? []
+  if (only) return Math.round(Number(only) * (unit === 'h' || (!unit && only.includes('.')) ? 60 : 1))
+  const [, hours, minutes] = typed.match(/^(\d+)\s*[h:]\s*(\d{1,2})\s*m?$/) ?? []
+  return hours && Number(minutes) < 60 ? Number(hours) * 60 + Number(minutes) : null
+}
 export const duration = (ms: number) => {
   const minutes = Math.floor(ms / 60_000)
   const hours = Math.floor(minutes / 60)

@@ -281,25 +281,30 @@ fn evening(hours: i64) -> Entry {
     Entry::new("maker", start, Some(start + hours * HOUR), &amsterdam().zone)
 }
 
+fn start(minute: u16) -> EntryEdit { EntryEdit { start: Some(minute), ..Default::default() } }
+fn end(minute: u16) -> EntryEdit { EntryEdit { end: Some(minute), ..Default::default() } }
+fn minutes(minutes: i64) -> EntryEdit { EntryEdit { minutes: Some(minutes), ..Default::default() } }
+fn category(id: &str) -> EntryEdit { EntryEdit { category: Some(id.into()), ..Default::default() } }
+
 #[test]
 fn an_end_before_the_start_means_the_next_day_up_to_12_hours() {
     let entry = evening(1);
-    assert_eq!(entry.edited("maker", 22 * 60, 60).unwrap().ended_at, Some(local(date(2026, 12, 29), 1, 0)));
-    assert_eq!(entry.edited("maker", 22 * 60, 21 * 60), None);
+    assert_eq!(entry.edited(&end(60), 0).unwrap().ended_at, Some(local(date(2026, 12, 29), 1, 0)));
+    assert_eq!(entry.edited(&end(21 * 60), 0), None);
 }
 
 #[test]
 fn changing_the_category_keeps_the_exact_times() {
     let entry = evening(1);
-    let edited = entry.edited("learning", 22 * 60, 23 * 60).unwrap();
+    let edited = entry.edited(&category("learning"), 0).unwrap();
     assert_eq!((edited.started_at, edited.ended_at, edited.category.as_str()), (entry.started_at, entry.ended_at, "learning"));
 }
 
 #[test]
 fn a_timer_forgotten_for_days_keeps_its_end_and_can_be_cut_back() {
     let entry = evening(40);
-    assert_eq!(entry.edited("learning", 22 * 60, 14 * 60).unwrap().ended_at, entry.ended_at);
-    let cut = entry.edited("maker", 22 * 60, 23 * 60).unwrap();
+    assert_eq!(entry.edited(&end(14 * 60), 0).unwrap().ended_at, entry.ended_at);
+    let cut = entry.edited(&end(23 * 60), 0).unwrap();
     assert!(cut.ended_at.unwrap() - cut.started_at < HOUR);
 }
 
@@ -309,8 +314,79 @@ fn an_end_the_night_after_the_clock_changed_is_not_shifted() {
     let evening = at(date(2026, 9, 27), 22, 0, 0, zone);
     let entry = Entry::new("maker", evening, Some(evening + HOUR), &TimeZone::get(zone).unwrap());
     // 02:36 did not exist the night before.
-    let edited = entry.edited("maker", 22 * 60, 2 * 60 + 36).unwrap();
+    let edited = entry.edited(&end(2 * 60 + 36), 0).unwrap();
     assert_eq!(edited.ended_at, Some(at(date(2026, 9, 28), 2, 36, 0, zone)));
+}
+
+#[test]
+fn a_length_moves_the_end_and_is_exact() {
+    let entry = evening(1);
+    let edited = entry.edited(&minutes(150), 0).unwrap();
+    assert_eq!((edited.started_at, edited.ended_at), (entry.started_at, Some(entry.started_at + 150 * MINUTE)));
+    assert_eq!(entry.edited(&minutes(60), 0).unwrap(), entry, "the same length changes nothing");
+    assert_eq!(entry.edited(&minutes(0), 0), None);
+}
+
+#[test]
+fn a_start_after_the_end_moves_the_whole_entry() {
+    let entry = Entry::new("maker", local(TODAY, 9, 0), Some(local(TODAY, 10, 0)), &amsterdam().zone);
+    let moved = entry.edited(&start(14 * 60), 0).unwrap();
+    assert_eq!((moved.started_at, moved.ended_at), (local(TODAY, 14, 0), Some(local(TODAY, 15, 0))));
+    let longer = entry.edited(&start(8 * 60), 0).unwrap();
+    assert_eq!(longer.ended_at, entry.ended_at);
+}
+
+#[test]
+fn a_running_timer_can_start_earlier_but_not_later_than_now() {
+    let mut app = App::new();
+    app.tracker.start("maker", &app.place, app.now).unwrap();
+    let id = app.all()[0].id.clone();
+    let now = app.now + 5 * MINUTE;
+    assert!(app.tracker.edit_entry(&id, &minutes(45), now).unwrap());
+    assert_eq!(app.tracker.active().unwrap().started_at, now - 45 * MINUTE);
+    assert!(app.tracker.edit_entry(&id, &start(11 * 60), now).unwrap());
+    assert!(!app.tracker.edit_entry(&id, &start(13 * 60), now).unwrap());
+    assert!(app.tracker.edit_entry(&id, &category("learning"), now).unwrap());
+    let active = app.tracker.active().unwrap();
+    assert_eq!((active.started_at, active.category.as_str(), active.ended_at), (local(TODAY, 11, 0), "learning", None));
+    assert!(app.tracker.started_here());
+    assert_eq!(app.tracker.last_category().unwrap().id, "learning");
+}
+
+#[test]
+fn undo_takes_back_adds_edits_and_deletes_in_turn() {
+    let mut app = App::new();
+    let id = app.tracker.add_entry(TODAY, "maker", 9 * 60, 10 * 60, &app.place, app.now).unwrap().unwrap();
+    app.tracker.edit_entry(&id, &minutes(30), app.now).unwrap();
+    app.tracker.edit_entry(&id, &minutes(30), app.now).unwrap();
+    app.tracker.delete_entry(&id, app.now).unwrap();
+    assert_eq!(app.tracker.undo(app.now).unwrap(), Some(TODAY));
+    assert_eq!(app.today("maker"), 30 * MINUTE);
+    app.tracker.undo(app.now).unwrap();
+    assert_eq!(app.today("maker"), HOUR);
+    app.tracker.undo(app.now).unwrap();
+    assert!(app.all().is_empty() && !app.tracker.can_undo());
+    assert_eq!(app.tracker.undo(app.now).unwrap(), None);
+}
+
+#[test]
+fn undo_never_starts_a_stopped_timer_again() {
+    let mut app = App::new();
+    app.tracker.start("maker", &app.place, app.now).unwrap();
+    let id = app.all()[0].id.clone();
+    app.tracker.edit_entry(&id, &category("reactive"), app.now).unwrap();
+    app.tracker.stop(app.now + HOUR).unwrap();
+    app.tracker.undo(app.now + HOUR).unwrap();
+    assert!(app.tracker.active().is_none());
+    assert_eq!(app.all()[0].ended_at, Some(app.now + HOUR));
+    assert_eq!(app.all()[0].category, "maker");
+
+    app.tracker.start("maker", &app.place, app.now + HOUR).unwrap();
+    let id = app.tracker.active().unwrap().id.clone();
+    app.tracker.edit_entry(&id, &category("reactive"), app.now + HOUR).unwrap();
+    app.tracker.stop(app.now + HOUR + 1000).unwrap();
+    assert_eq!(app.tracker.undo(app.now + HOUR + 1000).unwrap(), None, "it was too short to keep");
+    assert_eq!(app.all().len(), 1);
 }
 
 #[test]
@@ -326,14 +402,14 @@ fn days_add_up_to_the_totals() {
 #[test]
 fn entries_can_be_added_edited_and_deleted() {
     let mut app = App::new();
-    assert!(app.tracker.add_entry(TODAY, "maker", 9 * 60, 10 * 60, &app.place, app.now).unwrap());
-    assert!(!app.tracker.add_entry(TODAY, "maker", 15 * 60, 9 * 60, &app.place, app.now).unwrap(), "an end long before the start is a typing mistake");
+    assert!(app.tracker.add_entry(TODAY, "maker", 9 * 60, 10 * 60, &app.place, app.now).unwrap().is_some());
+    assert!(app.tracker.add_entry(TODAY, "maker", 15 * 60, 9 * 60, &app.place, app.now).unwrap().is_none(), "an end long before the start is a typing mistake");
     let id = app.all()[0].id.clone();
-    assert!(app.tracker.edit_entry(&id, "learning", 9 * 60, 9 * 60 + 30, app.now).unwrap());
+    assert!(app.tracker.edit_entry(&id, &EntryEdit { minutes: Some(30), ..category("learning") }, app.now).unwrap());
     assert_eq!((app.all().len(), app.today("learning")), (1, 30 * MINUTE));
     app.tracker.delete_entry(&id, app.now).unwrap();
     assert!(app.all().is_empty());
-    assert!(!app.tracker.edit_entry(&id, "maker", 60, 120, app.now).unwrap(), "a deleted entry stays deleted");
+    assert!(!app.tracker.edit_entry(&id, &minutes(30), app.now).unwrap(), "a deleted entry stays deleted");
 }
 
 #[test]
@@ -355,6 +431,32 @@ fn idle_and_break_are_each_reported_once() {
     assert_eq!(seen(900), []);
     assert_eq!(seen(2), [IdleEvent::BackFromBreak]);
     assert_eq!(seen(301), [IdleEvent::Away]);
+}
+
+#[test]
+fn working_without_a_timer_is_noticed_once() {
+    let start = 1_000 * MINUTE;
+    // Polls every 5 seconds, and gives the seconds after which Pip spoke up.
+    let told = |untracked: &mut Untracked, from: i64, seconds: i64, tracking: bool, idle: &dyn Fn(i64) -> i64| -> Vec<i64> {
+        (0..=seconds).step_by(5).filter(|s| untracked.update(tracking, idle(*s), start + (from + s) * 1000)).collect()
+    };
+    let busy = |_: i64| 1;
+
+    let mut untracked = Untracked::default();
+    assert_eq!(told(&mut untracked, 0, 3600, false, &busy), [305], "once, not every five minutes");
+    assert_eq!(told(&mut untracked, 3605, 200, false, &|s| s), [0i64; 0], "a pause");
+    assert_eq!(told(&mut untracked, 3810, 900, false, &busy), [0i64; 0], "a pause is not being away");
+    assert_eq!(told(&mut untracked, 4715, 300, false, &|s| s), [0i64; 0]);
+    assert_eq!(told(&mut untracked, 5020, 900, false, &busy), [300], "again after being away");
+    assert_eq!(told(&mut untracked, 5925, 900, true, &busy), [0i64; 0], "not while tracking");
+    assert_eq!(told(&mut untracked, 6830, 900, false, &busy), [300], "and again after stopping");
+    assert_eq!(told(&mut untracked, 20_000, 900, false, &busy), [305], "sleep counts as being away");
+
+    let mut untracked = Untracked::default();
+    assert_eq!(told(&mut untracked, 0, 100, false, &|s| s), [0i64; 0]);
+    assert_eq!(told(&mut untracked, 105, 295, false, &|s| s % 100), [200], "reading in between still counts");
+    let mut untracked = Untracked::default();
+    assert_eq!(told(&mut untracked, 0, 3600, false, &|s| s), [0i64; 0], "nobody is there");
 }
 
 #[test]

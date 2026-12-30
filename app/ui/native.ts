@@ -14,8 +14,10 @@ export type View = {
   sync: Sync
   days: Day[]
   blocks: Block[]
+  canUndo: boolean
 }
-export type Edit = { category: string; start: number; end: number }
+/** Only what changed. Times are minutes since midnight, `minutes` is how long it took. */
+export type Edit = { category?: string; start?: number; end?: number; minutes?: number }
 export type CategoryEdit = Pick<Category, 'name' | 'icon' | 'color' | 'wellSpent'> & { id: string | null }
 /** Times in seconds. */
 export type Preferences = { launchAtLogin: boolean; standUpAfter: number; breakAfter: number; idleAfter: number; version: string }
@@ -36,13 +38,16 @@ export const pip = {
   view: (day: DateText | null) => invoke<View>('view', { day }),
   start: (category: string) => invoke<void>('start', { category }),
   stop: () => invoke<void>('stop'),
-  /** These return false when the entry would end before it starts. */
-  add: (day: DateText, edit: Edit) => invoke<boolean>('add_entry', { day, ...edit }),
-  edit: (id: string, edit: Edit) => invoke<boolean>('edit_entry', { id, ...edit }),
-  delete: (id: string) => invoke<boolean>('delete_entry', { id }),
+  /** Returns its id. */
+  add: (day: DateText, category: string, time: { start: number; end: number }) => invoke<string | null>('add_entry', { day, category, ...time }),
+  /** False when the times are not possible. */
+  edit: (id: string, edit: Edit) => invoke<boolean>('edit_entry', { id, edit }),
+  delete: (id: string) => invoke<void>('delete_entry', { id }),
+  /** Returns the day of the entry it changed back. */
+  undo: () => invoke<DateText | null>('undo'),
   /** False when the name is in use. */
   saveCategory: (edit: CategoryEdit) => invoke<boolean>('save_category', { edit }),
-  orderCategories: (ids: string[]) => invoke<boolean>('order_categories', { ids }),
+  orderCategories: (ids: string[]) => invoke<void>('order_categories', { ids }),
   removeCategory: (id: string) => invoke<boolean>('remove_category', { id }),
   preferences: () => invoke<Preferences>('preferences'),
   setLaunchAtLogin: (on: boolean) => invoke<void>('set_launch_at_login', { on }),

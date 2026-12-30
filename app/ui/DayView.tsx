@@ -4,7 +4,7 @@ import { Entries } from './Entries.tsx'
 import { Axis, CategoryName, Trend } from './parts.tsx'
 import { throughDay, withTime, type Block } from './stats.ts'
 
-type Props = ViewProps & { adding: boolean; setAdding: (on: boolean) => void; reload: () => Promise<void> }
+type Props = ViewProps & { adding: boolean; setAdding: (on: boolean) => void; undo: () => void; reload: () => Promise<void> }
 
 const WORKDAY = [8 * 60, 18 * 60] as const
 const STEP = 120
@@ -16,7 +16,7 @@ const hours = (blocks: Block[]) => {
   return { from, to }
 }
 
-export const DayView = ({ view, day, counts, usual, edit, hint, adding, setAdding, reload }: Props) => {
+export const DayView = ({ view, day, counts, usual, edit, hint, adding, setAdding, undo, reload }: Props) => {
   const { blocks, categories } = view
   const { from, to } = hours(blocks)
   const totals = Object.fromEntries(blocks.map((b) => [b.category, b.time]))
@@ -56,7 +56,7 @@ export const DayView = ({ view, day, counts, usual, edit, hint, adding, setAddin
         <Axis labels={labels} />
       </div>
       <div className="columns">
-        <Entries blocks={blocks} day={day} categories={categories} category={view.lastCategory} adding={adding} setAdding={setAdding} reload={reload} />
+        <Entries view={view} day={day} adding={adding} setAdding={setAdding} undo={undo} reload={reload} />
         <Trend
           title="Through the day"
           usual={usual}

@@ -61,3 +61,37 @@ impl Idle {
         self.away = false;
     }
 }
+
+/// How long the user works without a timer before Pip says so.
+pub const UNTRACKED_AFTER_MS: i64 = 5 * 60_000;
+/// Reading or thinking for this long still counts as being active.
+const PAUSE_MS: i64 = 2 * 60_000;
+
+/// Notices that the user is active while nothing is tracked, once until they
+/// have been away or have tracked something.
+#[derive(Default)]
+pub struct Untracked {
+    since: Option<i64>,
+    polled_at: i64,
+    told: bool,
+}
+
+impl Untracked {
+    /// True when it is time to tell the user.
+    pub fn update(&mut self, tracking: bool, idle_s: i64, now: i64) -> bool {
+        // No polls means the Mac was asleep.
+        let quiet = (idle_s * 1000).max(now - std::mem::replace(&mut self.polled_at, now));
+        if tracking || quiet >= UNTRACKED_AFTER_MS {
+            self.told = false;
+        }
+        if tracking || quiet >= PAUSE_MS {
+            self.since = None;
+            return false;
+        }
+        let since = *self.since.get_or_insert(now);
+        !self.told && now - since >= UNTRACKED_AFTER_MS && {
+            self.told = true;
+            true
+        }
+    }
+}

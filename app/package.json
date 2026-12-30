@@ -6,7 +6,6 @@
     "ui": "vite",
     "ui:build": "tsc --noEmit && vite build",
     "test": "node --test ui/*.test.ts",
-    "dev": "tauri build --config desktop/tauri.dev.conf.json",
     "check": "tauri build --debug --config desktop/tauri.check.conf.json --features check",
     "release": "tauri build"
   },

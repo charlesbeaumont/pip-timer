@@ -18,7 +18,7 @@ use tauri::{Listener, Manager, WebviewWindow};
 
 use crate::mac::{Defaults, Keychain};
 use crate::pip::{place, with_pip, Pip};
-use crate::window;
+use crate::{prompts, window};
 
 static FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -142,24 +142,35 @@ fn opening_the_window() {
 fn entries_in_the_window() {
     println!("Entries");
     on_main(|pip| pip.stop());
-    ask("document.querySelector('.action button').click()");
-    fill(0, "09:00");
-    fill(1, "10:30");
-    ask("document.querySelectorAll('.choice button')[3].click()");
-    pause(100);
-    ask("document.querySelector('.solid').click()");
+    on_main(|pip| {
+        let add = |t: &mut Tracker| t.add_entry(place().today(now_ms()), "maker", 0, 1, &place(), now_ms());
+        check("a first entry for the row to edit", pip.change(add).unwrap().is_some());
+    });
     pause(300);
-    on_main(|pip| check("a new entry is saved", blocks(pip).iter().any(|b| (b.category.as_str(), b.start, b.end) == ("reactive", 540, Some(630)))));
-    check("and shows at once", ask("document.querySelector('.entries').innerText").contains("09:00 – 10:30"));
-
-    ask("[...document.querySelectorAll('.entry')].find((e) => e.innerText.includes('09:00')).click()");
-    pause(100);
-    ask("document.querySelectorAll('.choice button')[1].click()");
-    pause(700);
-    on_main(|pip| check("a change saves by itself", blocks(pip).iter().any(|b| b.category == "learning")));
-    fill(1, "08:00");
-    pause(700);
-    check("an end before the start is refused", ask("document.querySelector('.editor').innerText").contains("must be after the start"));
+    type_in("Duration", "1:30");
+    on_main(|pip| check("typing a duration moves the end", first(pip) == ("maker".into(), 0, Some(90))));
+    type_in("Start", "0:15");
+    on_main(|pip| check("typing a start keeps the end", first(pip) == ("maker".into(), 15, Some(90))));
+    type_in("End", "2");
+    on_main(|pip| check("typing an end keeps the start", first(pip) == ("maker".into(), 15, Some(120))));
+    check("and shows at once", ask("document.querySelector('.entry [aria-label=Duration]').value") == "1h 45m");
+    ask("document.querySelector('.entry button.category-name').click()");
+    pause(200);
+    snapshot("entry");
+    ask("document.querySelectorAll('.menu button')[3].click()");
+    pause(300);
+    on_main(|pip| check("a category is two clicks", first(pip).0 == "reactive"));
+    type_in("Duration", "0");
+    check("an impossible time is refused", ask("document.querySelector('.action').innerText").contains("not possible") && ask("document.querySelector('.entry [aria-label=Duration]').value") == "1h 45m");
+    ask("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true }))");
+    pause(300);
+    on_main(|pip| check("⌘Z takes back the last change", first(pip).0 == "maker"));
+    press("c");
+    pause(400);
+    check("c adds an entry, ready to type in", ask("document.activeElement.ariaLabel ?? ''") == "Start" && ask("String(document.querySelectorAll('.entry').length)") == "3");
+    ask("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    pause(400);
+    check("Esc takes it away again", ask("String(document.querySelectorAll('.entry').length)") == "2");
     snapshot("day");
     for (number, name) in [("2", "week"), ("3", "month")] {
         press(number);
@@ -169,11 +180,9 @@ fn entries_in_the_window() {
     }
     press("1");
     pause(200);
-    ask("[...document.querySelectorAll('.entry')].find((e) => e.innerText.includes('09:00')).click()");
-    pause(100);
-    ask("document.querySelector('.editor .danger').click()");
+    ask("document.querySelector('.entry .remove').click()");
     pause(300);
-    on_main(|pip| check("delete removes it", blocks(pip).iter().all(|b| b.category != "learning")));
+    on_main(|pip| check("a click deletes an entry", blocks(pip).iter().all(|b| b.start != 15)));
 
     categories_in_the_window();
     settings_in_the_window();
@@ -230,13 +239,25 @@ fn settings_in_the_window() {
     println!("Settings");
     ask("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))");
     pause(200);
-    check("shows what is set, and → opens it", ask("[...document.querySelectorAll('select')].map((s) => s.value).join()") == "1800,600,300");
+    let colour = || ask("getComputedStyle(document.documentElement).backgroundColor");
+    let look = |theme: &str, mode: &str| {
+        ask(&format!("for (const t of ['{theme}', '{mode}']) [...document.querySelectorAll('.themes button, .modes button')].find((b) => b.innerText.trim() === t).click()"));
+        pause(300);
+        colour()
+    };
+    check("→ opens the themes, which change the window", look("Matcha", "Light") == "rgb(245, 246, 238)" && look("Nami", "Dark") == "rgb(17, 20, 26)");
+    check("and are remembered", ask("localStorage.getItem('pip:look')") == r#"{"family":"Nami","mode":"dark"}"#);
+    snapshot("nami");
+    look("Washi", "System");
+    ask("document.querySelectorAll('.tab')[2].click()");
+    pause(200);
+    check("General shows what is set", ask("[...document.querySelectorAll('select')].map((s) => s.value).join()") == "1800,600,300");
     ask("{ const s = document.querySelectorAll('select')[2]; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '180'); s.dispatchEvent(new Event('change', { bubbles: true })) }");
     pause(200);
     check("remembers a change", Defaults::seconds(Defaults::IDLE_AFTER, 0) == 180);
     Defaults::set_seconds(Defaults::IDLE_AFTER, 300);
     snapshot("general");
-    ask("document.querySelectorAll('.tab')[2].click()");
+    ask("document.querySelectorAll('.tab')[3].click()");
     pause(200);
     check("offers to connect sync", ask("document.querySelector('dialog').innerText").contains("Paste code"));
     snapshot("sync");
@@ -284,6 +305,9 @@ fn sleep_and_prompts(pip: &Pip, can_ask: bool) {
     Defaults::set_seconds(Defaults::IDLE_AFTER, 300);
     pip.stop();
     check("stopping withdraws the question", pip.ivars().tracker.borrow().prompt().is_none());
+    pip.replied(prompts::reply("PIP_UNTRACKED", "TRACK:learning"));
+    check("a button in the reminder starts its category", active(pip).as_deref() == Some("learning"));
+    pip.stop();
 }
 
 fn keychain() {
@@ -362,8 +386,13 @@ fn ask(script: &str) -> String {
     wait(answer)
 }
 
-fn fill(index: usize, time: &str) {
-    fill_field(&format!("document.querySelectorAll('.times input')[{index}]"), time);
+/// In the first entry, and saves it by leaving the field.
+fn type_in(label: &str, text: &str) {
+    let field = format!("document.querySelector('.entry [aria-label={label}]')");
+    ask(&format!("{field}.focus()"));
+    fill_field(&field, text);
+    ask(&format!("{field}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true }}))"));
+    pause(300);
 }
 
 fn fill_name(name: &str) {
@@ -412,6 +441,11 @@ fn click(pip: &Pip, title: &str) {
 
 fn title(pip: &Pip) -> String {
     pip.ivars().item.button(pip.mtm()).unwrap().title().to_string()
+}
+
+fn first(pip: &Pip) -> (String, u16, Option<u16>) {
+    let block = pip.ivars().tracker.borrow().blocks(place().today(now_ms()), now_ms()).unwrap().remove(0);
+    (block.category, block.start, block.end)
 }
 
 fn active(pip: &Pip) -> Option<String> {

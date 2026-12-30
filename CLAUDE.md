@@ -1,6 +1,6 @@
 # Pip — agent notes
 
-> **Moving to Tauri** (ADR-0002). `app/` holds the new app, which replaces everything in `Sources/`. Until the switch it runs as "Pip Dev" with its own data. The rest of this file describes the Swift app, except the next section. New work goes in `app/`. Fix bugs in `Sources/` only when asked.
+> **Moving to Tauri** (ADR-0002). `app/` holds the new app, which replaces everything in `Sources/`. It is the Pip in use since 2026-12-30, installed in `/Applications`. Both apps share the bundle id and database, so never run the Swift one next to it. The rest of this file describes the Swift app, except the next section. New work goes in `app/`. Fix bugs in `Sources/` only when asked.
 
 ## The new app (`app/`)
 
@@ -10,13 +10,15 @@ desktop/   the Mac app: menu bar item and menu (objc2), prompts, Keychain, UserD
 ui/        the page in the window (React). stats.ts and dates.ts do the figures, native.ts talks to Rust
 ```
 
-- Commands, in `app`: `pnpm dev` builds Pip Dev into `target/release/bundle/macos`, `pnpm ui` runs the page in a browser with made-up data (`?empty` for no data), `pnpm test` tests the figures, `cargo test -p pip-core` the rules.
+- Commands, in `app`: `pnpm release` builds Pip.app into `target/release/bundle/macos`, `pnpm ui` runs the page in a browser with made-up data (`?empty` for no data), `pnpm test` tests the figures, `cargo test -p pip-core` the rules.
 - `scripts/test-app.sh [folder]` builds "Pip Check", which drives its own menu, window and Keychain, and saves pictures of the window in that folder. `scripts/test-sync.sh` runs several devices against a local Worker. For the old app: `scripts/test-app-swift.sh` and `scripts/test-sync.sh swift`.
 - Entries and categories are only changed through `Pip::change`, which redraws, tells the window and syncs. `Tracker` lives on the main thread, `BackgroundSync` on its own.
 - The page gets everything from one command, `view`, and asks again after a `changed` event. Rust adds up time per day, the page turns that into shares, because what counts as well spent is a click away.
 - Categories are data, not code (ADR-0003). Refer to them by id. `Tracker::categories` gives the ones to pick from, `all_categories` also removed ones.
 - An icon needs both an SF Symbol for the menu and a Lucide icon for the window, see `ui/icons.tsx`.
 - Second Brain (`apps/web`) is the example for how settings, popovers, footer buttons and shortcuts look and behave.
+- Colours only come from `ui/themes.ts`, copied from Second Brain's `packages/core/themes.ts`. A new colour needs a value for every theme.
+- An edit sends only what changed (`EntryEdit`), so typing a start never rounds the end. Every change to an entry must be undoable in `Tracker::undo`.
 - Nothing in the window may move when going to another date. Keep the space of things that come and go.
 - The window is made hidden when the menu opens and is hidden when closed, never destroyed. That keeps opening it instant.
 - macOS refuses notifications for an app that runs from `/private/tmp`, and a Focus mode silences them unless Pip is allowed in that Focus.
@@ -29,7 +31,7 @@ Single-user macOS menu-bar app, two features sharing one menu bar item:
 1. **Standup signal** — colored stick (green → amber → red) + elapsed time since last reset. Ambient nudge to stand up. Also auto-resets after a long inactivity stretch ("break threshold", default 10 min).
 2. **Time tracker** — four fixed categories (Maker / Manager / Reactive / Learning). Click the menu bar item, pick a category, it starts tracking. Pick another to switch. Pick "Stop Tracker" to pause. Entries live in a local SQLite file and sync between Macs through a personal Cloudflare Worker.
 
-The point is **ambient**: it never interrupts unless idle while tracking. Don't add features that interrupt: no break reminders, no Pomodoro modes, no popups other than the idle prompt.
+The point is **ambient**: it only interrupts when idle while tracking and, in the new app, once when active for 5 minutes without a timer. Don't add other features that interrupt: no break reminders, no Pomodoro modes.
 
 ## Project layout
 

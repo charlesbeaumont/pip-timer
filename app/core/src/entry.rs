@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Longest an end before the start is read as "the next day" instead of a typing mistake.
 const LONGEST_NIGHT_MS: i64 = 12 * 3_600_000;
+const MINUTE_MS: i64 = 60_000;
 
 /// One tracked stretch of time. Without `ended_at` its timer is still running.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +19,16 @@ pub struct Entry {
     pub time_zone: String,
     pub deleted: bool,
     pub updated_at: i64,
+}
+
+/// What the user changed, the rest stays as it is. Times are minutes since midnight.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct EntryEdit {
+    pub category: Option<String>,
+    pub start: Option<u16>,
+    pub end: Option<u16>,
+    /// How long it took. Moves the end, or the start while the timer runs.
+    pub minutes: Option<i64>,
 }
 
 impl Entry {
@@ -44,21 +55,39 @@ impl Entry {
         Some(Entry::new(category, started_at, Some(ended_at), zone))
     }
 
-    /// Applies what the editor shows, in whole minutes. A time the user did not
-    /// touch keeps its seconds and its day. None when it would end before it starts.
-    pub fn edited(&self, category: &str, start_minute: u16, end_minute: u16) -> Option<Entry> {
+    /// Applies what the user changed. None when it would end before it starts,
+    /// or when a running timer would start in the future.
+    pub fn edited(&self, edit: &EntryEdit, now: i64) -> Option<Entry> {
         let zone = self.zone();
         let started = zoned(self.started_at, &zone);
-        let ended = zoned(self.ended_at?, &zone);
         let mut entry = self.clone();
-        entry.category = category.into();
-        if start_minute != minute_of_day(&started) {
-            entry.started_at = at_minute(started.date(), start_minute, &zone)?;
+        if let Some(category) = &edit.category {
+            entry.category = category.clone();
         }
-        if end_minute != minute_of_day(&ended) {
-            entry.ended_at = Some(first_after(entry.started_at, end_minute, &zone)?);
+        // A minute that stays the same keeps its seconds and its day.
+        if let Some(start) = edit.start.filter(|m| *m != minute_of_day(&started)) {
+            entry.started_at = at_minute(started.date(), start, &zone)?;
+            // A start after the end moves the whole entry.
+            if let Some(end) = self.ended_at.filter(|end| *end <= entry.started_at) {
+                entry.ended_at = Some(entry.started_at + end - self.started_at);
+            }
         }
-        (entry.ended_at? > entry.started_at).then_some(entry)
+        if let (Some(end), Some(ended_at)) = (edit.end, self.ended_at) {
+            if end != minute_of_day(&zoned(ended_at, &zone)) {
+                entry.ended_at = Some(first_after(entry.started_at, end, &zone)?);
+            }
+        }
+        let length = |e: &Entry| e.ended_at.unwrap_or(now) - e.started_at;
+        if let Some(minutes) = edit.minutes.filter(|m| *m != length(self) / MINUTE_MS) {
+            if !(1..=24 * 60).contains(&minutes) {
+                return None;
+            }
+            match entry.ended_at {
+                Some(_) => entry.ended_at = Some(entry.started_at + minutes * MINUTE_MS),
+                None => entry.started_at = now - minutes * MINUTE_MS,
+            }
+        }
+        (length(&entry) > 0).then_some(entry)
     }
 }
 

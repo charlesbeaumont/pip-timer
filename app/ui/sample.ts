@@ -50,8 +50,21 @@ const saveCategory = ({ id, ...edit }: CategoryEdit) => {
   return true
 }
 
+const past: Block[][] = []
+const change = (next: Block[]) => {
+  past.push(blocks)
+  blocks = next.toSorted((a, b) => a.start - b.start)
+}
+const editEntry = (id: string, { category, start, end, minutes }: Edit) => {
+  const b = blocks.find((b) => b.id === id)!
+  const from = start ?? (minutes && b.end === null ? b.to - minutes : b.start)
+  const to = end ?? (minutes && b.end !== null ? from + minutes : start && b.end !== null && start >= b.to ? start + b.to - b.start : b.to)
+  if (to <= from) return false
+  change(blocks.map((o) => (o === b ? { ...block(category ?? b.category, from, to, b.end === null), id } : o)))
+  return true
+}
+
 export const answer = (command: string, args: Record<string, unknown> = {}): unknown => {
-  const edit = args as unknown as Edit
   setTimeout(addUp)
   switch (command) {
     case 'view': {
@@ -61,15 +74,17 @@ export const answer = (command: string, args: Record<string, unknown> = {}): unk
         today, weekStarts: 0, active, lastCategory: 'maker', categories,
         sync: { connected, lastSyncedAt: Date.now(), problem: null },
         days: days.filter((d) => d.date >= from), blocks: days.find((d) => d.date === day)?.totals.maker ? (day === today ? blocks : blocks.slice(0, 7)) : [],
+        canUndo: past.length > 0,
       } satisfies View
     }
-    case 'start': active = { category: edit.category, startedAt: Date.now() }; return
+    case 'start': active = { category: args.category as string, startedAt: Date.now() }; return
     case 'stop': active = null; return
-    case 'add_entry': if (edit.end <= edit.start) return false; blocks = [...blocks, block(edit.category, edit.start, edit.end)]; return true
-    case 'edit_entry': if (edit.end <= edit.start) return false; blocks = blocks.map((b) => (b.id === args.id ? { ...block(edit.category, edit.start, edit.end), id: b.id } : b)); return true
-    case 'delete_entry': blocks = blocks.filter((b) => b.id !== args.id); return true
+    case 'add_entry': { const added = { ...block(args.category as string, args.start as number, args.end as number), id: `new-${past.length}` }; change([...blocks, added]); return added.id }
+    case 'edit_entry': return editEntry(args.id as string, args.edit as Edit)
+    case 'delete_entry': change(blocks.filter((b) => b.id !== args.id)); return
+    case 'undo': if (!past.length) return null; blocks = past.pop()!; return today
     case 'save_category': return saveCategory(args.edit as CategoryEdit)
-    case 'order_categories': { const ids = args.ids as string[]; categories = categories.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return true }
+    case 'order_categories': { const ids = args.ids as string[]; categories = categories.toSorted((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return }
     case 'remove_category': categories = categories.map((c) => (c.id === args.id ? { ...c, removed: true } : c)); return true
     case 'preferences': return { ...preferences }
     case 'set_launch_at_login': preferences.launchAtLogin = args.on as boolean; return

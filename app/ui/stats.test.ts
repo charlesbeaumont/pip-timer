@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, clock, duration, firstOfMonth, firstOfWeek, minuteOf, series } from './dates.ts'
-import { calendar, monthDays, range, share, sum, throughDay, weekly, wellSpent, withTime, type Category, type Day } from './stats.ts'
+import { addDays, clock, duration, firstOfMonth, firstOfWeek, lengthOf, minuteOf, series } from './dates.ts'
+import { calendar, freeTime, monthDays, range, share, sum, throughDay, weekly, wellSpent, withTime, type Block, type Category, type Day } from './stats.ts'
 
 const category = (id: string, wellSpent: boolean, removed = false): Category => ({ id, name: id, icon: '', color: '', wellSpent, removed })
 const categories = [category('old', true, true), category('maker', true), category('reactive', false)]
@@ -61,4 +61,25 @@ test('clock and duration', () => {
   assert.deepEqual(['09:05', '905', '9:05', '9', '0905', '24:00', '9:70', 'x', ''].map(minuteOf), [545, 545, 545, 540, 545, null, null, null, null])
   assert.equal(duration(65 * MINUTE), '1h 05m')
   assert.equal(duration(59_999), '0m')
+})
+
+test('a length can be typed in many ways', () => {
+  assert.deepEqual(['45', '45m', '1h', '1:30', '1h 30m', '1h05', '1.5h', '1,5', '90'].map(lengthOf), [45, 45, 60, 90, 90, 65, 90, 90, 90])
+  assert.deepEqual(['', 'x', '1:75', '-5'].map(lengthOf), [null, null, null, null])
+  assert.equal(lengthOf(duration(95 * MINUTE)), 95)
+})
+
+test('a new entry fills the last free time', () => {
+  const block = (from: number, to: number): Block => ({ id: `${from}`, category: 'maker', start: from, end: to, from, to, time: 0 })
+  assert.deepEqual(freeTime([], 600), { start: 540, end: 600 })
+  assert.deepEqual(freeTime([block(500, 580)], 600), { start: 580, end: 600 })
+  assert.deepEqual(freeTime([block(480, 500), block(530, 600)], 600), { start: 500, end: 530 }, 'before a running timer')
+  assert.deepEqual(freeTime([block(0, 600)], 600), { start: 540, end: 600 })
+})
+
+test('the line through a day with overlapping entries only goes forward', () => {
+  const block = (category: string, from: number, to: number): Block => ({ id: `${from}`, category, start: from, end: to, from, to, time: 0 })
+  const points = throughDay([block('maker', 480, 600), block('reactive', 540, 580)], counts)
+  assert.ok(points.every((p, i) => i === 0 || p.minute > points[i - 1]!.minute))
+  assert.deepEqual(points.at(-1), { minute: 600, share: 75 })
 })

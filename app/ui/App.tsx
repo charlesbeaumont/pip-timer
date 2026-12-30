@@ -105,6 +105,13 @@ export const App = () => {
     show('day')
     setAdding(true)
   }
+  const undo = async () => {
+    const changed = await pip.undo()
+    if (!changed) return
+    const picked = changed === today ? null : changed
+    if (period === 'day' && picked === shown.picked) await load()
+    else go(() => ({ period: 'day', picked }))
+  }
   const toggleTimer = async () => {
     const category = view.lastCategory ?? categories.find((c) => !c.removed)!.id
     await (view.active ? pip.stop() : pip.start(category))
@@ -116,6 +123,10 @@ export const App = () => {
       event.preventDefault()
       if (!isOverlayOpen()) setSettings('Categories')
       return
+    }
+    if (event.metaKey && event.key === 'z' && !event.shiftKey && !isTyping(event.target) && !isOverlayOpen()) {
+      event.preventDefault()
+      return void undo()
     }
     if (event.metaKey || event.ctrlKey || event.altKey || event.repeat && !event.key.startsWith('Arrow') || isTyping(event.target) || isOverlayOpen()) return
     const action = {
@@ -183,7 +194,7 @@ export const App = () => {
         <Hero totals={sum(here)} counts={counts} before={before} than={heading.than} />
 
         {error && <p className="error">{error}</p>}
-        {period === 'day' && <DayView key={day} {...shared} adding={adding} setAdding={setAdding} reload={load} />}
+        {period === 'day' && <DayView key={day} {...shared} adding={adding} setAdding={setAdding} undo={undo} reload={load} />}
         {period === 'week' && <WeekView {...shared} />}
         {period === 'month' && <MonthView {...shared} />}
       </main>

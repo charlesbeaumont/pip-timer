@@ -33,6 +33,7 @@ pub struct State {
     pub sync: Arc<BackgroundSync>,
     pub standup: Cell<Standup>,
     idle: RefCell<Idle>,
+    untracked: RefCell<Untracked>,
     ticks: Cell<i64>,
     slept_at: Cell<Option<i64>>,
     prompt_on_screen: Cell<bool>,
@@ -81,8 +82,8 @@ define_class!(
 
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
         fn did_receive(&self, _center: &UNUserNotificationCenter, response: &UNNotificationResponse, done: &DynBlock<dyn Fn()>) {
-            let answer = prompts::answer(&response.actionIdentifier().to_string());
-            let _ = self.ivars().app.run_on_main_thread(move || with_pip(|pip| pip.answered(answer)));
+            let reply = prompts::reply(&response.notification().request().identifier().to_string(), &response.actionIdentifier().to_string());
+            let _ = self.ivars().app.run_on_main_thread(move || with_pip(|pip| pip.replied(reply)));
             done.call(());
         }
     }
@@ -170,6 +171,7 @@ impl Pip {
             sync,
             standup: Cell::new(standup),
             idle: RefCell::default(),
+            untracked: RefCell::default(),
             ticks: Cell::new(0),
             slept_at: Cell::new(None),
             prompt_on_screen: Cell::new(false),
@@ -244,6 +246,9 @@ impl Pip {
         if state.prompt_on_screen.get() && state.tracker.borrow().prompt().is_none() {
             self.close_prompt();
         }
+        if state.tracker.borrow().active().is_some() {
+            prompts::remove_untracked();
+        }
         self.draw();
         if state.menu_is_open.get() {
             self.build_menu();
@@ -299,6 +304,10 @@ impl Pip {
                 IdleEvent::Break | IdleEvent::BackFromBreak => self.reset_standup(),
             }
         }
+        let tracker = self.ivars().tracker.borrow();
+        if self.ivars().untracked.borrow_mut().update(tracker.active().is_some(), idle_s, now_ms()) {
+            prompts::show_untracked(&tracker.categories().cloned().collect::<Vec<_>>());
+        }
     }
 
     fn draw(&self) {
@@ -343,6 +352,14 @@ impl Pip {
         prompts::remove();
         self.ivars().prompt_on_screen.set(false);
         self.ivars().tracker.borrow_mut().dismiss_prompt();
+    }
+
+    pub fn replied(&self, reply: prompts::Reply) {
+        match reply {
+            prompts::Reply::Recover(answer) => self.answered(answer),
+            prompts::Reply::Track(category) => self.start(&category),
+            prompts::Reply::Open => window::open(&self.ivars().app),
+        }
     }
 
     fn answered(&self, answer: Answer) {

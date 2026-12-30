@@ -40,7 +40,7 @@ const GAP = 6
 const EDGE = 8
 
 /** Opens below its anchor, or above when there is no room. Transparent until then, because hidden fields cannot take the focus. */
-export const Popover = ({ anchor, label, close, children }: { anchor: HTMLElement; label: string; close: () => void; children: ReactNode }) => {
+export const Popover = ({ anchor, label, className = '', close, children }: { anchor: HTMLElement; label: string; className?: string; close: () => void; children: ReactNode }) => {
   const root = useRef<HTMLDivElement>(null)
   const closeRef = useRef(close)
   closeRef.current = close
@@ -84,5 +84,5 @@ export const Popover = ({ anchor, label, close, children }: { anchor: HTMLElemen
     }
   }, [anchor])
 
-  return <div ref={root} role="dialog" aria-label={label} className="popover" style={place}>{children}</div>
+  return <div ref={root} role="dialog" aria-label={label} className={`popover ${className}`} style={place}>{children}</div>
 }

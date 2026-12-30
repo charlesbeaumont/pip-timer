@@ -10,9 +10,9 @@ mod sync;
 mod tracker;
 
 pub use category::{Category, CategoryEdit};
-pub use entry::Entry;
+pub use entry::{Entry, EntryEdit};
 pub use error::{Error, Result};
-pub use standup::{Idle, IdleEvent, Standup, StandupColor};
+pub use standup::{Idle, IdleEvent, Standup, StandupColor, Untracked};
 pub use store::Store;
 pub use sync::{BackgroundSync, SyncClient, SyncConfig, SyncStatus, Vault};
 pub use tracker::{Answer, Block, Day, Place, Prompt, Settings, Totals, Tracker, HEARTBEAT_MS, MINIMUM_SESSION_MS};
