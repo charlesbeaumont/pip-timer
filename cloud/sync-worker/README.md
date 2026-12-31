@@ -14,7 +14,7 @@ pnpm run deploy
 openssl rand -hex 32 | tee /dev/tty | pnpm exec wrangler secret put PIP_TOKEN --config wrangler.local.toml
 ```
 
-Connect the first Mac by copying `https://<worker address>#<token>` and choosing **Configure → Sync… → Paste Code** in Pip.
+Connect the first Mac by copying `https://<worker address>#<token>` and choosing **Paste code** in Pip, under **Sync** in the settings.
 
 ## Test
 

@@ -5,139 +5,140 @@
 <h1 align="center">Pip</h1>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey" alt="Platform" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License" /></a>
-  <a href="https://github.com/charlesbeaumont/pip-timer/releases"><img src="https://img.shields.io/github/v/release/charlesbeaumont/pip-timer?include_prereleases&sort=semver" alt="Release" /></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey" alt="Platform: macOS 13+" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT" /></a>
 </p>
 
-A macOS menu-bar app that does two things in one click target:
+Pip is a small time tracker in the macOS menu bar.
 
-1. **Ambient standup signal.** A colored stick (moss green → amber brown → rust) counts up since your last reset, so you notice when it's been a while and should stand up.
-2. **Simple time tracker** across four work modes — Maker, Manager, Reactive, Learning. Works offline and syncs between your Macs through your own free Cloudflare Worker.
+- **Track in one click.** Open the menu, pick what you are working on. Pick something else to switch.
+- **See how much of your time is well spent**, per day, week and month, and whether that is changing.
+- **Notice when you have been sitting too long.** A coloured stick in the menu bar goes from green to amber to rust.
 
-No notifications other than the idle prompt, no main window, no Dock icon. Lives entirely in the menu bar.
+It works offline, needs no account, and can sync between your Macs through your own Cloudflare Worker.
 
 ## Install
 
-### Download (recommended)
+There is no download of this version yet, so you build it yourself. The [releases](https://github.com/charlesbeaumont/pip-timer/releases) up to v1.2.0 are the previous app. It keeps its logs in Markdown files, which this version does not import.
 
-1. Grab the latest `Pip-vX.Y.Z.zip` from [Releases](https://github.com/charlesbeaumont/pip-timer/releases).
-2. Unzip and drag `Pip.app` to `/Applications`.
-3. First launch: **right-click → Open**, then confirm. Pip is ad-hoc signed (no paid Apple Developer account behind it), so Gatekeeper asks once. After that it opens normally.
-
-To enable auto-launch on login: click the menu bar item → Configure → Launch at Login. Move `Pip.app` to `/Applications` first — `SMAppService` needs a stable location to survive reboots.
-
-### Build from source
-
-Requirements: macOS 13 Ventura+, Xcode 15+, [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+You need macOS 13 or later, the Xcode Command Line Tools (`xcode-select --install`), [Rust](https://rustup.rs) 1.94+, Node 24 and pnpm 11.
 
 ```bash
-brew install xcodegen
-xcodegen generate
-open Pip.xcodeproj
+git clone https://github.com/charlesbeaumont/pip-timer.git
+cd pip-timer/app
+pnpm install
+pnpm release
+open target/release/bundle/macos
 ```
 
-Then ⌘R in Xcode. No Dock icon — look in the menu bar.
+Drag `Pip.app` to `/Applications` and open it. There is no Dock icon, look in the menu bar.
 
-For tight iteration without Xcode, `./scripts/dev.sh` watches `Sources/` and `project.yml` and rebuilds + relaunches Pip on every save (needs `brew install fswatch`).
+Then:
 
-## Menu bar display
+1. **Allow notifications** when macOS asks. In **System Settings → Notifications → Pip**, set the alert style to **Persistent**, so a question stays until you answer it. A Focus mode silences Pip unless you allow Pip in it.
+2. Turn on **Launch at login** in Pip's settings, under **General**.
 
-A single composite glyph + elapsed time.
+To update, pull, build again, quit Pip and replace the app. Your entries are kept.
 
-- **Not tracking:** left stick in the standup-state color, right stick grey + standup elapsed.
-- **Tracking:** left stick in the standup-state color, right stick in the category color + active session elapsed.
+## The menu bar
 
-The icon is a pair of *hyoshigi*, the wooden clappers struck to mark time in Japan. The left one always shows how long you've been sitting, the right one what you're working on. All colors are traditional Japanese ones, listed on [nipponcolors.com](https://nipponcolors.com).
+The icon is a pair of *hyoshigi*, the wooden clappers struck to mark time in Japan.
 
-## Standup
+- The **left** stick shows how long you have been sitting.
+- The **right** stick has the colour of what you are tracking, and is grey when nothing is.
+- The **time** next to it is the running timer, or the time since you last stood up when nothing is tracked.
 
-- **Moss green** (Yanagizome 柳染) while elapsed < interval. **Amber brown** (Biwacha 枇杷茶) between 1× and 2× interval. **Rust** (Kakishibu 柿渋) past 2×.
-- Default interval 30 minutes. Configurable (10 sec for testing, then 15 / 20 / 25 / 30 / 45 / 60 min).
-- Resets automatically when the Mac wakes from sleep.
-- Resets automatically after a configurable "break threshold" of inactivity (default 10 min). The idea: if you've been away long enough to count as a real break, the clock should start fresh when you return.
+A click opens the menu: stop or start the timer, reset the standing-up time, open the window, or pick a category.
 
-## Time tracking
+## Categories
 
-Four fixed categories:
+Pip starts with four. You can add, rename, reorder and remove them in the settings, and choose for each whether it counts as well spent.
 
-| Category | Color  | What counts |
-|----------|--------|-------------|
-| Maker    | Chigusa 千草, soft blue | Building, writing, designing, deep solo work that produces an artifact |
-| Manager  | Fujinezumi 藤鼠, grey violet | 1:1s, team meetings, coaching, reviews, planning sessions with others |
-| Reactive | Cyohsyun 長春, old rose | Slack catch-up, email triage, ad-hoc threads, async reviews |
-| Learning | Sabiseiji 錆青磁, grey green | Deliberate reading, watching, courses, exploratory research |
+| Category | Well spent | What it is for |
+| -------- | ---------- | -------------- |
+| Maker    | Yes | Building, writing, designing: deep work that produces something |
+| Learning | Yes | Deliberate reading, watching, courses, research |
+| Manager  | No  | 1:1s, team meetings, coaching, reviews, planning with others |
+| Reactive | No  | Slack, email, ad-hoc threads |
 
-Click the menu bar item, pick a category to start. Pick another to switch (ends the previous one). Pick **Stop Tracker** to pause. **Start Tracker (X)** at the top resumes whatever you tracked most recently.
+Removing a category keeps its past entries.
 
-Sessions under 30 seconds are ignored to filter accidental category switches — except when finalized via the idle prompt, which always commits.
+## The window
 
-Forgot something? **Add entry…** adds time afterwards, **Edit entries…** changes or deletes what is there, one day at a time.
+**Open Pip…** in the menu shows a day, week or month: the share of time well spent, where the time went, and how that compares with before: your last 8 weeks for a day, the previous one for a week or month.
 
-## Storage and sync
+To correct an entry, click its start, end, duration or category in the day view and change it there. `⌘Z` takes back any add, edit or delete made since Pip started.
 
-- Entries are kept in `~/Library/Application Support/Pip/pip.sqlite`. Everything works without a connection or an account.
-- Today / This week / This month totals are in the menu and include the running timer.
-- To use Pip on several Macs, deploy your own [sync worker](cloud/sync-worker/README.md) (free on Cloudflare) and connect the first Mac. On that Mac choose **Configure → Sync… → Copy Code for Another Mac**, then **Paste Code** on the next one.
-- All Macs show the same entries and the same running timer. Start on one, stop on another. If an entry is edited in two places, the last edit counts.
-- Changes are sent right away. Other Macs pick them up when you open the menu, on wake, and every minute.
-- The address and token are stored in the Keychain. macOS asks for permission the first time, and again after an update.
+| Key | Does |
+| --- | ---- |
+| `1` `2` `3` | Day, week, month |
+| `←` `→` | Earlier, later |
+| `t` | Back to now |
+| `s` | Start or stop |
+| `c` | New entry |
+| `⌘Z` | Undo |
+| `m` | Settings |
+| `?` | All shortcuts |
 
-## Idle detection
+There are three themes, each light and dark: Matcha, Washi and Nami.
 
-Two independent inactivity thresholds:
+## When Pip speaks up
 
-**Idle threshold** (default 5 min) — only while tracking. When you stop touching the keyboard/mouse for this long, a notification appears with three actions:
-- **Stop at inactivity time** — finalize the session at the time activity actually stopped.
-- **Continue tracking** — you were working (reading, on a call); session continues uninterrupted.
-- **Stop and resume now** — finalize at idle-start, start a fresh session of the same category at the current time.
+Pip is meant to stay in the background. It only sends a notification when:
 
-**Break threshold** (default 10 min) — runs at all times. When inactivity passes this, the standup timer silently resets — you've effectively taken a break, so the count starts fresh.
+- **You were away while tracking**, for 5 minutes or more, or the Mac slept that long. Stop the timer at the moment you left, continue, or stop there and start again now.
+- **Pip did not quit properly** while tracking. It asks the same about the time since.
+- **You have been active for 5 minutes and nothing is tracked.** It says so once, with a button for each category.
 
-The two are separate by design: idle is for tracking accuracy ("was that 30 minutes really me working?"), break is for standup-count accuracy ("did I really sit for 30 minutes straight?"). Both fire from the same poll.
+Standing up has no notification, only the colour: green for the first 30 minutes, amber up to an hour, then rust. It starts again after a break of 10 minutes, when the Mac wakes, or with **Reset Timer**.
 
-### macOS notification setup
+How long you can sit, what counts as a break and when Pip asks about time away can be changed under **General** in the settings.
 
-For the idle prompt to stay visible until you click an action, set **System Settings → Notifications → Pip → Alert style → Persistent** (Banners auto-dismiss after a few seconds; Persistent stays). Pip also sets the notification's interruption level to `.timeSensitive` so Focus modes don't suppress it.
+A timer stopped within 30 seconds is not kept, so a wrong click leaves nothing behind. Quitting Pip stops a timer that was started on that Mac.
 
-## Click model
+## Sync between Macs
 
-Left or right click — both open the menu. There are no other primary actions: Reset Timer lives in the menu under Actions.
+Sync is optional and runs on your own Cloudflare account.
 
-## Sleep / wake / quit
+1. Set up the [sync Worker](cloud/sync-worker/README.md) and connect the first Mac.
+2. On that Mac, open Pip's settings, go to **Sync** and choose **Copy code**. The code gives access to your entries, so treat it like a password.
+3. On the next Mac, copy that code to the clipboard and choose **Paste code** in the same place.
 
-- **Wake** → standup timer resets.
-- **Sleep** → if you were tracking and slept longer than the idle threshold, Pip asks what to do with the time.
-- **Quit** → stops the timer if it was started on this Mac.
-- **Crash or force quit** → on the next launch Pip asks whether to stop at the last moment it was alive, continue, or resume now.
+Every Mac then shows the same entries, categories and running timer. Start on one, stop on another. If an entry is edited in two places, the last edit counts. Changes are sent right away, and other Macs pick them up within about a minute, or as soon as you open the menu.
 
-## Releases
+## Your data
 
-Binaries live in [GitHub Releases](https://github.com/charlesbeaumont/pip-timer/releases), zipped `Pip.app` bundles, ad-hoc signed. No in-app auto-update — to upgrade, download the new zip and replace `Pip.app` in `/Applications`.
+Entries are in a SQLite database on your Mac, at `~/Library/Application Support/Pip/pip.sqlite`. Without sync, they stay there. The sync address and token are in the Keychain. macOS may ask for access to it again after an update.
 
-To cut a release locally:
+## Pip is not in the menu bar
+
+Menu bar managers such as Bartender, Barbee and Ice can miss apps that start after them. Quit the manager, make sure Pip runs, and open the manager again. **Launch at login** helps to avoid this.
+
+## Development
+
+The app is in `app/`: the rules in Rust (`core`), the Mac app with [Tauri](https://tauri.app) (`desktop`) and the window in React (`ui`). The sync Worker is in `cloud/sync-worker`. `Sources/` and `Tests/` hold the previous app in Swift. Don't run it next to the new one, they use the same data.
+
+In `app/`:
 
 ```bash
-./scripts/release.sh 1.0.0
-gh release create v1.0.0 dist/Pip-v1.0.0.zip --title "Pip v1.0.0"
+pnpm ui                    # the window in a browser, with made-up data
+pnpm test                  # the figures in the window
+cargo test -p pip-core     # the rules
 ```
 
-## Menu bar managers (Bartender, Barbee, Ice, etc.)
+In the root:
 
-Menu bar managers enumerate status items at their own startup, so they only see items running when they launched. If you use one and Pip doesn't appear in its list:
+```bash
+scripts/test-app.sh        # builds a copy of Pip that tests its own menu and window
+scripts/test-sync.sh       # several devices against a local Worker, first run pnpm install in cloud/sync-worker
+```
 
-1. Quit the menu bar manager.
-2. Make sure Pip is running.
-3. Relaunch the manager.
-
-Long-term, enable Launch at Login on Pip so it's always up before the manager starts.
-
-See [CLAUDE.md](CLAUDE.md) for the code layout and [docs/adr](docs/adr/README.md) for the technical decisions.
+What Pip does and why is in [docs/product.md](docs/product.md), the technical decisions are in [docs/adr](docs/adr/README.md), and [CLAUDE.md](CLAUDE.md) has notes for working on the code.
 
 ## Contributing
 
-Pip is a personal app shared as-is. Issues and pull requests are welcome, but there's no roadmap and no commitment to expand scope — see [docs/product.md](docs/product.md) for the explicit "out of scope" list. The constraints are the point.
+Pip is a personal app, shared as it is. Issues and pull requests are welcome, but there is no roadmap. Look at what is [out of scope](docs/product.md#out-of-scope) first.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)
