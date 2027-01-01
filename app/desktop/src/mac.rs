@@ -73,7 +73,7 @@ fn fill_stick(x: f64, y: f64, degrees: f64, fill: &NSColor) {
     stick.fill();
 }
 
-/// Reads #3A8FB7.
+/// Reads #6C85B7.
 fn hex(text: &str) -> Option<u32> {
     u32::from_str_radix(text.strip_prefix('#')?, 16).ok()
 }
@@ -189,6 +189,14 @@ pub fn launch_at_login(on: bool) -> Result<(), String> {
     let service = unsafe { SMAppService::mainAppService() };
     let result = unsafe { if on { service.registerAndReturnError() } else { service.unregisterAndReturnError() } };
     result.map_err(|e| e.localizedDescription().to_string())
+}
+
+/// The page about this app, where the user chooses whether notifications stay.
+pub fn open_notification_settings(id: &str) {
+    let page = ns(&format!("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id={id}"));
+    if let Some(url) = NSURL::URLWithString(&page) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
 }
 
 /// Another copy of this app would track, ask and sync the same timer.

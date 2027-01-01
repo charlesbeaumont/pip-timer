@@ -13,14 +13,16 @@ export type View = {
   categories: Category[]
   sync: Sync
   days: Day[]
+  /** The two months before today, each day only up to the time it is now. */
+  byNow: Day[]
   blocks: Block[]
   canUndo: boolean
 }
 /** Only what changed. Times are minutes since midnight, `minutes` is how long it took. */
 export type Edit = { category?: string; start?: number; end?: number; minutes?: number }
 export type CategoryEdit = Pick<Category, 'name' | 'icon' | 'color' | 'wellSpent'> & { id: string | null }
-/** Times in seconds. */
-export type Preferences = { launchAtLogin: boolean; standUpAfter: number; breakAfter: number; idleAfter: number; version: string }
+/** Times in seconds. What macOS does with notifications is null when it does not say. */
+export type Preferences = { notifications: 'stay' | 'disappear' | 'off' | null; launchAtLogin: boolean; standUpAfter: number; breakAfter: number; idleAfter: number; version: string }
 
 const invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
   if (import.meta.env.DEV && !isTauri()) return (await import('./sample.ts')).answer(command, args) as T
@@ -52,6 +54,9 @@ export const pip = {
   preferences: () => invoke<Preferences>('preferences'),
   setLaunchAtLogin: (on: boolean) => invoke<void>('set_launch_at_login', { on }),
   setAfter: (what: 'standUp' | 'break' | 'idle', seconds: number) => invoke<void>('set_after', { what, seconds }),
+  openNotificationSettings: () => invoke<void>('open_notification_settings'),
+  /** Null follows macOS. */
+  setAppearance: (dark: boolean | null) => invoke<void>('set_appearance', { dark }),
   syncNow: () => invoke<void>('sync_now'),
   connect: () => invoke<void>('connect'),
   copyCode: () => invoke<boolean>('copy_code'),

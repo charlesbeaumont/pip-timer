@@ -99,7 +99,7 @@ pub(crate) fn minute_of_day(at: &ZonedDateTime) -> u16 {
     at.hour() as u16 * 60 + at.minute() as u16
 }
 
-fn at_minute(day: Date, minute: u16, zone: &TimeZone) -> Option<i64> {
+pub(crate) fn at_minute(day: Date, minute: u16, zone: &TimeZone) -> Option<i64> {
     let time = Time::new((minute / 60) as i8, (minute % 60) as i8, 0, 0).ok()?;
     Some(day.to_datetime(time).to_zoned_datetime(zone.clone()).ok()?.timestamp().as_millisecond())
 }

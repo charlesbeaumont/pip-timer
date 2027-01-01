@@ -1,11 +1,13 @@
 import { Dialog } from './overlays.tsx'
 
 const SHORTCUTS = [
-  ['1 2 3', 'Day, week, month'],
+  ['e', 'Track'],
+  ['1 2 3', 'Report per day, week, month'],
   ['← →', 'Earlier / later'],
   ['t', 'Now'],
   ['s', 'Start / stop'],
   ['c', 'New entry'],
+  ['h', 'Hours / well spent'],
   ['⌘Z', 'Undo'],
   ['m', 'Settings'],
   ['?', 'Shortcuts'],

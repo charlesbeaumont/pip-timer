@@ -39,10 +39,15 @@ let active: View['active'] = empty ? null : { category: 'maker', startedAt: Date
 let connected = !empty
 const category = (id: string, name: string, icon: string, color: string, wellSpent: boolean): Category => ({ id, name, icon, color, wellSpent, removed: false })
 let categories = [
-  category('maker', 'Maker', 'hammer.fill', '#3A8FB7', true), category('learning', 'Learning', 'book.fill', '#86A697', true),
-  category('manager', 'Manager', 'person.2.fill', '#6E75A4', false), category('reactive', 'Reactive', 'tray.fill', '#BF6766', false),
+  category('maker', 'Maker', 'hammer.fill', '#6C85B7', true), category('learning', 'Learning', 'book.fill', '#C3844B', true),
+  category('manager', 'Manager', 'person.2.fill', '#9478AA', false), category('reactive', 'Reactive', 'tray.fill', '#C57185', false),
 ]
-const preferences: Preferences = { launchAtLogin: false, standUpAfter: 1800, breakAfter: 600, idleAfter: 300, version: 'Sample 2.0.0' }
+if (new URLSearchParams(location.search).has('busy')) {
+  categories.splice(1, 0, category('design', 'Design and sketching', 'pencil', '#91A4C9', true))
+  categories.push(category('hiring', 'Hiring', 'phone.fill', '#AF9ABF', false), category('admin', 'Admin', 'briefcase.fill', '#D494A4', false))
+  for (const { totals } of days) if (totals.maker) Object.assign(totals, { maker: totals.maker * 0.7, design: totals.maker * 0.3, hiring: totals.manager! * 0.4, admin: 20 * MINUTE })
+}
+const preferences: Preferences = { launchAtLogin: false, standUpAfter: 1800, breakAfter: 600, idleAfter: 300, notifications: 'disappear', version: 'Sample 2.0.0' }
 
 const saveCategory = ({ id, ...edit }: CategoryEdit) => {
   if (categories.some((c) => !c.removed && c.id !== id && c.name.toLowerCase() === edit.name.trim().toLowerCase())) return false
@@ -73,7 +78,9 @@ export const answer = (command: string, args: Record<string, unknown> = {}): unk
       return {
         today, weekStarts: 0, active, lastCategory: 'maker', categories,
         sync: { connected, lastSyncedAt: Date.now(), problem: null },
-        days: days.filter((d) => d.date >= from), blocks: days.find((d) => d.date === day)?.totals.maker ? (day === today ? blocks : blocks.slice(0, 7)) : [],
+        days: days.filter((d) => d.date >= from),
+        byNow: days.filter((d) => d.date >= addDays(today, -62) && d.date < today).map((d) => ({ ...d, totals: Object.fromEntries(Object.entries(d.totals).map(([id, time]) => [id, time * 0.8])) })),
+        blocks: days.find((d) => d.date === day)?.totals.maker ? (day === today ? blocks : blocks.slice(0, 7)) : [],
         canUndo: past.length > 0,
       } satisfies View
     }

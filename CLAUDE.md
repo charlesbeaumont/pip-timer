@@ -7,10 +7,10 @@
 ```
 core/      pip-core: entries, timer rules, prompts, totals, sync. No macOS, no Tauri. Time is passed in as `now`.
 desktop/   the Mac app: menu bar item and menu (objc2), prompts, Keychain, UserDefaults, window, commands
-ui/        the page in the window (React). stats.ts and dates.ts do the figures, native.ts talks to Rust
+ui/        the page in the window (React). Track.tsx and Report.tsx are its two places. stats.ts and dates.ts do the figures, native.ts talks to Rust
 ```
 
-- Commands, in `app`: `pnpm release` builds Pip.app into `target/release/bundle/macos`, `pnpm ui` runs the page in a browser with made-up data (`?empty` for no data), `pnpm test` tests the figures, `cargo test -p pip-core` the rules.
+- Commands, in `app`: `pnpm release` builds Pip.app into `target/release/bundle/macos`, `pnpm ui` runs the page in a browser with made-up data (`?empty` for no data, `?busy` for seven categories), `pnpm test` tests the figures, `cargo test -p pip-core` the rules.
 - `scripts/test-app.sh [folder]` builds "Pip Check", which drives its own menu, window and Keychain, and saves pictures of the window in that folder. `scripts/test-sync.sh` runs several devices against a local Worker. For the old app: `scripts/test-app-swift.sh` and `scripts/test-sync.sh swift`.
 - Entries and categories are only changed through `Pip::change`, which redraws, tells the window and syncs. `Tracker` lives on the main thread, `BackgroundSync` on its own.
 - The page gets everything from one command, `view`, and asks again after a `changed` event. Rust adds up time per day, the page turns that into shares, because what counts as well spent is a click away.
@@ -19,7 +19,10 @@ ui/        the page in the window (React). stats.ts and dates.ts do the figures,
 - Second Brain (`apps/web`) is the example for how settings, popovers, footer buttons and shortcuts look and behave.
 - Colours only come from `ui/themes.ts`, copied from Second Brain's `packages/core/themes.ts`. A new colour needs a value for every theme.
 - An edit sends only what changed (`EntryEdit`), so typing a start never rounds the end. Every change to an entry must be undoable in `Tracker::undo`.
-- Nothing in the window may move when going to another date. Keep the space of things that come and go.
+- Nothing in the report may move when going to another date, and its charts are equally tall for day, week and month. Keep the space of things that come and go.
+- What can be clicked or edited has a fill (`--fill`), information has none.
+- The window is see-through (`window.rs`, needs Tauri's `macos-private-api`): macOS blurs what is behind it and `styles.css` tints that. Never give `html` or `body` a solid background. Pictures from `test-app.sh` show the page only, without the blur.
+- `Category.color` is an id, not what the window draws. `COLORS` in `ui/icons.tsx` maps it to the theme's light or dark version. A new one goes there, in `ui/themes.ts` and, when it replaces one, in `category.rs`.
 - The window is made hidden when the menu opens and is hidden when closed, never destroyed. That keeps opening it instant.
 - macOS refuses notifications for an app that runs from `/private/tmp`, and a Focus mode silences them unless Pip is allowed in that Focus.
 - Times in the page are text fields, because WebKit's own time field ignores the 24-hour setting.

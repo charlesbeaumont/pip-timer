@@ -13,7 +13,8 @@ pub struct Category {
     pub name: String,
     /// The name of an SF Symbol.
     pub icon: String,
-    /// Like #3A8FB7.
+    /// One of the colour schemes' label colours, halfway between its light and its
+    /// dark version so it reads on any menu bar. `ui/themes.ts` has both versions.
     pub color: String,
     pub well_spent: bool,
     pub position: i64,
@@ -33,13 +34,12 @@ pub struct CategoryEdit {
 }
 
 /// What a new Pip starts with. Never edited, so a change on any device wins from it.
-/// The colours are traditional Japanese ones, soft enough for light and dark menu bars.
 pub(crate) fn defaults() -> Vec<Category> {
     [
-        ("maker", "Maker", "hammer.fill", "#3A8FB7", true),
-        ("learning", "Learning", "book.fill", "#86A697", true),
-        ("manager", "Manager", "person.2.fill", "#6E75A4", false),
-        ("reactive", "Reactive", "tray.fill", "#BF6766", false),
+        ("maker", "Maker", "hammer.fill", "#6C85B7", true),
+        ("learning", "Learning", "book.fill", "#C3844B", true),
+        ("manager", "Manager", "person.2.fill", "#9478AA", false),
+        ("reactive", "Reactive", "tray.fill", "#C57185", false),
     ]
     .into_iter()
     .enumerate()
@@ -54,6 +54,24 @@ pub(crate) fn defaults() -> Vec<Category> {
         updated_at: 0,
     })
     .collect()
+}
+
+/// Colours picked before they came from the colour schemes, and what they are now.
+const EARLIER_COLORS: [(&str, &str); 8] = [
+    ("#3A8FB7", "#6C85B7"),
+    ("#86A697", "#C3844B"),
+    ("#6E75A4", "#9478AA"),
+    ("#BF6766", "#C57185"),
+    ("#69B0AC", "#91A4C9"),
+    ("#B68E55", "#D2A378"),
+    ("#72636E", "#AF9ABF"),
+    ("#B9887D", "#D494A4"),
+];
+
+/// Not saved, so devices do not have to agree on who changes it.
+pub(crate) fn in_scheme(category: Category) -> Category {
+    let now = EARLIER_COLORS.iter().find(|(earlier, _)| earlier.eq_ignore_ascii_case(&category.color));
+    Category { color: now.map_or(category.color, |(_, color)| color.to_string()), ..category }
 }
 
 /// The list after an edit, in its new order. None when the name is empty, too long or in use.

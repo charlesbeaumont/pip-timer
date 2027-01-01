@@ -12,6 +12,7 @@ use tauri::{AppHandle, State};
 use crate::mac::ns;
 use crate::mac::{self, Defaults};
 use crate::pip::{break_after, idle_after, place, stand_up_after, with_pip};
+use crate::prompts::{self, Notifications};
 use crate::window;
 
 type Answer<T> = std::result::Result<T, String>;
@@ -29,6 +30,8 @@ pub struct View {
     sync: SyncStatus,
     /// Every day the figures of the chosen one need, oldest first.
     days: Vec<Day>,
+    /// The two months before today, each day only up to the time it is now.
+    by_now: Vec<Day>,
     blocks: Vec<Block>,
     can_undo: bool,
 }
@@ -62,6 +65,7 @@ fn look(pip: &crate::pip::Pip, day: Option<Date>) -> Answer<View> {
         categories: tracker.all_categories().to_vec(),
         sync: pip.ivars().sync.status(),
         days: tracker.days(first, next, now).map_err(text)?,
+        by_now: tracker.days_by_now(62, &place, now).map_err(text)?,
         blocks: tracker.blocks(day, now).map_err(text)?,
         can_undo: tracker.can_undo(),
     })
@@ -128,16 +132,19 @@ pub struct Preferences {
     stand_up_after: i64,
     break_after: i64,
     idle_after: i64,
+    notifications: Option<Notifications>,
     version: String,
 }
 
-#[tauri::command]
+/// Waits for macOS, which answers on another thread.
+#[tauri::command(async)]
 pub fn preferences(app: AppHandle) -> Preferences {
     Preferences {
         launch_at_login: mac::launches_at_login(),
         stand_up_after: stand_up_after(),
         break_after: break_after(),
         idle_after: idle_after(),
+        notifications: prompts::allowed(),
         version: format!("{} {}", app.package_info().name, app.package_info().version),
     }
 }
@@ -145,6 +152,17 @@ pub fn preferences(app: AppHandle) -> Preferences {
 #[tauri::command]
 pub fn set_launch_at_login(on: bool) -> Answer<()> {
     mac::launch_at_login(on)
+}
+
+#[tauri::command]
+pub fn open_notification_settings(app: AppHandle) {
+    mac::open_notification_settings(&app.config().identifier);
+}
+
+/// Light, dark, or without either the same as macOS. The glass follows it.
+#[tauri::command]
+pub fn set_appearance(app: AppHandle, dark: Option<bool>) {
+    window::set_appearance(&app, dark);
 }
 
 #[derive(Deserialize)]

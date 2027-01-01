@@ -23,6 +23,8 @@ use crate::{prompts, window};
 pub const IDLE_AFTER_S: i64 = 300;
 pub const BREAK_AFTER_S: i64 = 600;
 pub const STAND_UP_AFTER_S: i64 = 1800;
+/// A little more than the time between two polls.
+const ACTIVE_WITHIN_S: i64 = 6;
 
 pub struct State {
     pub app: AppHandle,
@@ -146,8 +148,7 @@ define_class!(
             self.reset_standup();
             if let Some(slept_at) = self.ivars().slept_at.take() {
                 if now_ms() - slept_at >= idle_after() * 1000 {
-                    self.close_prompt();
-                    self.ask(prompts::Reason::Sleep, slept_at);
+                    self.ask_after_sleep(slept_at);
                 }
             }
             self.ivars().sync.sync_now();
@@ -201,6 +202,7 @@ impl Pip {
             center.addObserver_selector_name_object(self, sel!(didWake:), Some(NSWorkspaceDidWakeNotification), None);
         }
         prompts::set_up(ProtocolObject::from_ref(self));
+        prompts::remove_all();
 
         let tick = RcBlock::new(|_: NonNull<NSTimer>| with_pip(Pip::tick));
         unsafe {
@@ -276,6 +278,7 @@ impl Pip {
 
     pub fn stop_before_quit(&self) {
         let _ = self.ivars().tracker.borrow_mut().stop_before_quit(now_ms());
+        prompts::remove_all();
     }
 
     // MARK: Clock
@@ -295,6 +298,7 @@ impl Pip {
 
     fn check_idle(&self) {
         let Some(idle_s) = mac::idle_seconds() else { return };
+        self.ivars().tracker.borrow_mut().polled(idle_s < ACTIVE_WITHIN_S);
         let events = self.ivars().idle.borrow_mut().update(idle_s, idle_after(), break_after());
         for event in events {
             match event {
@@ -334,10 +338,22 @@ impl Pip {
     // MARK: Prompts
 
     fn ask(&self, reason: prompts::Reason, gap_start: i64) {
-        let state = self.ivars();
-        if !state.tracker.borrow_mut().ask(gap_start) {
-            return;
+        if self.ivars().tracker.borrow_mut().ask(gap_start) {
+            self.show_question(reason, gap_start);
         }
+    }
+
+    /// The Mac can sleep while a question is open. That is still one absence, so one question.
+    fn ask_after_sleep(&self, slept_at: i64) {
+        let since = self.ivars().tracker.borrow_mut().ask_after_sleep(slept_at);
+        if let Some(since) = since {
+            self.show_question(if since == slept_at { prompts::Reason::Sleep } else { prompts::Reason::Idle }, since);
+        }
+    }
+
+    /// Takes the place of an earlier question on the screen.
+    fn show_question(&self, reason: prompts::Reason, gap_start: i64) {
+        let state = self.ivars();
         let tracker = state.tracker.borrow();
         let Some(active) = tracker.active() else { return };
         state.prompt_on_screen.set(true);

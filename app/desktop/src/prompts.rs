@@ -1,12 +1,17 @@
 //! What Pip says by itself: a question about time the user was away while
 //! tracking, and a reminder that nothing is tracked.
 
+use std::ptr::NonNull;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, ProtocolObject};
 use objc2_foundation::*;
 use objc2_user_notifications::*;
 use pip_core::{now_ms, Answer, Category, Entry};
+use serde::Serialize;
 
 use crate::mac::ns;
 use crate::pip::place;
@@ -134,11 +139,43 @@ pub fn remove_untracked() {
     withdraw(UNTRACKED);
 }
 
+/// Nothing on the screen can outlive the Pip that can act on it.
+pub fn remove_all() {
+    remove();
+    remove_untracked();
+}
+
 fn withdraw(id: &str) {
     let center = UNUserNotificationCenter::currentNotificationCenter();
     let ids: Retained<NSArray<NSString>> = NSArray::from_retained_slice(&[ns(id)]);
     center.removeDeliveredNotificationsWithIdentifiers(&ids);
     center.removePendingNotificationRequestsWithIdentifiers(&ids);
+}
+
+/// What macOS does with them, which only the user can change.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Notifications {
+    Stay,
+    Disappear,
+    Off,
+}
+
+/// Waits for macOS, so never on the main thread. None when it does not answer.
+pub fn allowed() -> Option<Notifications> {
+    let (tell, answer) = channel();
+    let read = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+        let settings = unsafe { settings.as_ref() };
+        // The style is there even when the user does not allow them.
+        let is_allowed = settings.authorizationStatus() == UNAuthorizationStatus::Authorized;
+        let _ = tell.send(match settings.alertStyle() {
+            UNAlertStyle::Alert if is_allowed => Notifications::Stay,
+            UNAlertStyle::Banner if is_allowed => Notifications::Disappear,
+            _ => Notifications::Off,
+        });
+    });
+    UNUserNotificationCenter::currentNotificationCenter().getNotificationSettingsWithCompletionHandler(&read);
+    answer.recv_timeout(Duration::from_secs(2)).ok()
 }
 
 pub enum Reply {

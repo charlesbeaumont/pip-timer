@@ -1,4 +1,4 @@
-import { addDays, daysBetween, firstOfMonth, series, type DateText } from './dates.ts'
+import { addDays, daysBetween, series, type DateText } from './dates.ts'
 
 /** `removed` can no longer be picked, but still names old entries. */
 export type Category = { id: string; name: string; icon: string; color: string; wellSpent: boolean; removed: boolean }
@@ -53,46 +53,66 @@ export const freeTime = (blocks: Block[], until: number): { start: number; end: 
   return { start: Math.max(0, until - 60), end: Math.max(1, until) }
 }
 
-export type Point = { label: DateText; share: number | null }
+/**
+ * The period before the one that starts on `first`. While that one is not over,
+ * only up to the same moment in it, so half a week is not compared with a whole one.
+ */
+export const periodBefore = (days: Day[], byNow: Day[], [before, first, next]: [DateText, DateText, DateText], today: DateText): Day[] => {
+  const length = daysBetween(before, first)
+  const passed = daysBetween(first, today)
+  if (today < first || today >= next || passed >= length) return range(days, before, length)
+  return [...range(days, before, passed), ...range(byNow, addDays(before, passed), 1)]
+}
 
-export const weekly = (days: Day[], lastWeek: DateText, weeks: number, counts: WellSpent): Point[] =>
-  Array.from({ length: weeks }, (_, i) => {
-    const label = addDays(lastWeek, (i - weeks + 1) * 7)
-    return { label, share: share(sum(range(days, label, 7)), counts) }
-  })
+const USUAL_DAYS = 56
+export const usualShare = (days: Day[], before: DateText, counts: WellSpent) => share(sum(range(days, addDays(before, -USUAL_DAYS), USUAL_DAYS)), counts)
 
-export const monthDays = (days: Day[], month: DateText) => range(days, month, daysBetween(month, firstOfMonth(month, 1)))
+/** An average day with time in the 8 weeks before. With `byNow` only up to the time it is now. */
+export const usualDay = (days: Day[], day: DateText, byNow?: Day[]): Totals => {
+  const from = addDays(day, -USUAL_DAYS)
+  const count = range(days, from, USUAL_DAYS).filter((d) => all(d.totals)).length
+  return Object.fromEntries(Object.entries(sum(range(byNow ?? days, from, USUAL_DAYS))).map(([id, time]) => [id, time / count]))
+}
 
-export const monthly = (days: Day[], lastMonth: DateText, months: number, counts: WellSpent): Point[] =>
-  Array.from({ length: months }, (_, i) => {
-    const label = firstOfMonth(lastMonth, i - months + 1)
-    return { label, share: share(sum(monthDays(days, label)), counts) }
-  })
+const WORKDAY = [8, 18] as const
 
-/** The share over the day so far, after every five minutes of tracked time. Not rounded, or the line gets steps. */
-export const throughDay = (blocks: Block[], counts: WellSpent): { minute: number; share: number }[] => {
-  const steps = []
-  for (const block of blocks) {
-    let from = block.from
-    while (from < block.to) {
-      const to = Math.min(from - (from % 5) + 5, block.to)
-      steps.push({ to, length: to - from, isGood: counts.has(block.category) })
-      from = to
+/** Time per hour of one day: the working day, or more when something was tracked outside it. */
+export const hourly = (blocks: Block[]): { hour: number; totals: Totals }[] => {
+  const from = Math.min(WORKDAY[0], ...blocks.map((b) => Math.floor(b.from / 60)))
+  const to = Math.max(WORKDAY[1], ...blocks.map((b) => Math.ceil(b.to / 60)))
+  return Array.from({ length: to - from }, (_, i) => {
+    const hour = from + i
+    const totals: Totals = {}
+    for (const b of blocks) {
+      const minutes = Math.min(b.to, hour * 60 + 60) - Math.max(b.from, hour * 60)
+      if (minutes > 0) totals[b.category] = (totals[b.category] ?? 0) + minutes * 60_000
     }
+    return { hour, totals }
+  })
+}
+
+const SHORTEST_HOLE = 10
+
+/** Time between entries that nothing was tracked in, up to `until` when given. */
+export const holes = (blocks: Block[], until: number | null): { start: number; end: number }[] => {
+  const found = []
+  let end = blocks[0]?.from ?? null
+  for (const next of [...blocks, ...(until === null ? [] : [{ from: until, to: until }])]) {
+    if (end === null) break
+    if (next.from - end >= SHORTEST_HOLE) found.push({ start: end, end: next.from })
+    end = Math.max(end, next.to)
   }
-  // Entries can overlap, and the line may not go back in time or jump within a minute.
-  steps.sort((a, b) => a.to - b.to)
-  const points: { minute: number; share: number }[] = []
-  let [tracked, good] = [0, 0]
-  for (const { to, length, isGood } of steps) {
-    tracked += length
-    if (isGood) good += length
-    // The first minutes jump between 0 and 100 and say nothing.
-    if (tracked < 30) continue
-    if (points.at(-1)?.minute === to) points.pop()
-    points.push({ minute: to, share: (100 * good) / tracked })
-  }
-  return points
+  return found
+}
+
+const HOUR = 3_600_000
+
+/** Round hours for the lines behind a chart, three steps at most. */
+export const scale = (most: number): { max: number; ticks: number[] } => {
+  const hours = Math.max(1, Math.ceil(most / HOUR))
+  const step = [1, 2, 3, 4, 5, 10, 20, 25, 50, 100].find((s) => hours / s <= 3) ?? 250
+  const ticks = Array.from({ length: Math.ceil(hours / step) + 1 }, (_, i) => i * step * HOUR)
+  return { max: ticks.at(-1)!, ticks }
 }
 
 /** Six weeks, as many as the longest month needs, so every month is equally tall. */

@@ -1,4 +1,5 @@
 import { Book, Briefcase, Calendar, ChartColumn, Code, Coffee, Hammer, Inbox, Lightbulb, Mail, MessageSquare, Pencil, Phone, Search, Star, Users, type LucideIcon } from 'lucide-react'
+import type { CSSProperties } from 'react'
 
 /** The menu draws the SF Symbol, the window its closest relative. */
 export const ICONS: Record<string, { label: string; Icon: LucideIcon }> = {
@@ -20,19 +21,29 @@ export const ICONS: Record<string, { label: string; Icon: LucideIcon }> = {
   'star.fill': { label: 'Star', Icon: Star },
 }
 
-/** Traditional Japanese colours that read on light and dark menu bars. */
-export const COLORS: Record<string, string> = {
-  '#3A8FB7': 'Blue',
-  '#69B0AC': 'Teal',
-  '#86A697': 'Sage',
-  '#B68E55': 'Ochre',
-  '#B9887D': 'Clay',
-  '#BF6766': 'Rose',
-  '#72636E': 'Plum',
-  '#6E75A4': 'Violet',
+/** What is saved for each colour of the scheme, see `category.rs`. The window draws its light or dark version. */
+export const COLORS: Record<string, { label: string; value: string }> = {
+  '#6C85B7': { label: 'Blue', value: 'var(--blue)' },
+  '#C3844B': { label: 'Ochre', value: 'var(--ochre)' },
+  '#9478AA': { label: 'Violet', value: 'var(--violet)' },
+  '#C57185': { label: 'Rose', value: 'var(--rose)' },
+  '#91A4C9': { label: 'Soft blue', value: 'var(--soft-blue)' },
+  '#D2A378': { label: 'Soft ochre', value: 'var(--soft-ochre)' },
+  '#AF9ABF': { label: 'Soft violet', value: 'var(--soft-violet)' },
+  '#D494A4': { label: 'Soft rose', value: 'var(--soft-rose)' },
 }
 
-export const CategoryIcon = ({ icon, color }: { icon: string; color?: string }) => {
+export const colorOf = ({ color }: { color: string }) => COLORS[color]?.value ?? (color || 'var(--rest)')
+
+/** In its own colour, unless told otherwise. */
+export const CategoryIcon = ({ icon, color, size = 15 }: { icon: string; color?: string; size?: number }) => {
   const { Icon } = ICONS[icon] ?? ICONS['star.fill']!
-  return <Icon size={15} strokeWidth={1.75} color={color} aria-hidden />
+  return <Icon size={size} strokeWidth={1.75} color={color && colorOf({ color })} aria-hidden />
 }
+
+/** Filled means the time counts as well spent, everywhere in the window. */
+export const Dot = ({ category }: { category: { color: string; wellSpent: boolean } }) => (
+  <span className={category.wellSpent ? 'dot on' : 'dot'} style={tint(category)} />
+)
+
+export const tint = (category: { color: string }) => ({ '--c': colorOf(category) }) as CSSProperties

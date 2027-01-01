@@ -86,7 +86,7 @@ impl App {
     }
     fn categories(&self) -> Vec<&str> { self.tracker.categories().map(|c| c.name.as_str()).collect() }
     fn save_category(&mut self, id: Option<&str>, name: &str, well_spent: bool) -> bool {
-        let edit = CategoryEdit { id: id.map(Into::into), name: name.into(), icon: "star.fill".into(), color: "#69B0AC".into(), well_spent };
+        let edit = CategoryEdit { id: id.map(Into::into), name: name.into(), icon: "star.fill".into(), color: "#91A4C9".into(), well_spent };
         self.tracker.save_category(edit, self.now).unwrap()
     }
     fn add(&mut self, category: &str, from: i64, to: Option<i64>) {
@@ -170,6 +170,28 @@ fn only_one_prompt_at_a_time() {
     assert!(app.tracker.ask(app.now - 20 * MINUTE));
     assert!(!app.tracker.ask(app.now - 5 * MINUTE));
     assert_eq!(app.tracker.prompt().unwrap().gap_start, app.now - 20 * MINUTE);
+}
+
+#[test]
+fn one_absence_is_one_question() {
+    let mut app = App::running(None);
+    let left = app.now - 20 * MINUTE;
+    assert!(app.tracker.ask(left));
+    let poll = |app: &mut App, active: bool, times: u32| (0..times).for_each(|_| app.tracker.polled(active));
+
+    assert_eq!(app.tracker.ask_after_sleep(app.now - 10 * MINUTE), Some(left), "asleep after being idle");
+    poll(&mut app, true, 11);
+    poll(&mut app, false, 1);
+    poll(&mut app, true, 11);
+    assert_eq!(app.tracker.ask_after_sleep(app.now - 5 * MINUTE), Some(left), "the Mac woke up for a moment");
+
+    poll(&mut app, true, 12);
+    poll(&mut app, false, 3);
+    let later = app.now - MINUTE;
+    assert_eq!(app.tracker.ask_after_sleep(later), Some(later), "went back to work without answering");
+
+    app.tracker.stop(app.now).unwrap();
+    assert_eq!(app.tracker.ask_after_sleep(app.now), None, "nothing is tracked");
 }
 
 #[test]
@@ -387,6 +409,29 @@ fn undo_never_starts_a_stopped_timer_again() {
     app.tracker.stop(app.now + HOUR + 1000).unwrap();
     assert_eq!(app.tracker.undo(app.now + HOUR + 1000).unwrap(), None, "it was too short to keep");
     assert_eq!(app.all().len(), 1);
+}
+
+#[test]
+fn earlier_days_can_be_compared_up_to_now() {
+    let mut app = App::new();
+    app.add("maker", local(date(2026, 12, 27), 11, 0), Some(local(date(2026, 12, 27), 15, 0)));
+    app.add("manager", local(date(2026, 12, 27), 13, 0), Some(local(date(2026, 12, 27), 14, 0)));
+    app.add("maker", local(date(2026, 12, 26), 8, 0), Some(local(date(2026, 12, 26), 9, 0)));
+    app.add("maker", local(TODAY, 8, 0), Some(local(TODAY, 9, 0)));
+    let days = app.tracker.days_by_now(2, &app.place, app.now).unwrap();
+    assert_eq!(days.iter().map(|d| d.date).collect::<Vec<_>>(), [date(2026, 12, 26), date(2026, 12, 27)], "today is not one of them");
+    assert!(days.iter().all(|d| d.totals == Totals::from([("maker".into(), HOUR)])), "{days:?}");
+}
+
+#[test]
+fn a_colour_from_before_the_schemes_shows_as_its_new_one() {
+    let mut app = App::new();
+    let mut list = app.store.categories().unwrap();
+    list[1].color = "#86a697".into();
+    app.store.save_categories(list, app.now).unwrap();
+    app.tracker.refresh().unwrap();
+    assert_eq!(app.tracker.all_categories()[1].color, "#C3844B");
+    assert_eq!(app.store.categories().unwrap()[1].color, "#86a697", "it is not saved");
 }
 
 #[test]

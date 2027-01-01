@@ -3,7 +3,7 @@ export type DateText = string
 
 const DAY = 864e5
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 const parse = (day: DateText) => new Date(`${day}T00:00:00Z`)
 const text = (date: Date): DateText => date.toISOString().slice(0, 10)
@@ -23,6 +23,8 @@ export const monthName = (day: DateText) => MONTHS[parse(day).getUTCMonth()]!
 export const shortMonth = (day: DateText) => monthName(day).slice(0, 3)
 export const year = (day: DateText) => day.slice(0, 4)
 export const weekdayName = (day: DateText) => WEEKDAYS[weekday(day)]!
+export const shortWeekday = (day: DateText) => weekdayName(day).slice(0, 3)
+export const dayOfMonth = (day: DateText) => parse(day).getUTCDate()
 export const shortDate = (day: DateText) => `${shortMonth(day)} ${parse(day).getUTCDate()}`
 
 export const clock = (minute: number) => `${String(Math.floor(minute / 60) % 24).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
@@ -45,3 +47,4 @@ export const duration = (ms: number) => {
   const hours = Math.floor(minutes / 60)
   return hours ? `${hours}h ${String(minutes % 60).padStart(2, '0')}m` : `${minutes}m`
 }
+export const signed = (ms: number) => (Math.abs(ms) < 60_000 ? '–' : `${ms > 0 ? '+' : '−'}${duration(Math.abs(ms))}`)

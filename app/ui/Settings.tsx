@@ -4,7 +4,7 @@ import { CategoryPopover } from './CategoryPopover.tsx'
 import { CategoryIcon } from './icons.tsx'
 import { pip, type Preferences, type Sync, type View } from './native.ts'
 import { Dialog } from './overlays.tsx'
-import { Switch } from './parts.tsx'
+import { Segments, Switch } from './parts.tsx'
 import type { Category } from './stats.ts'
 import { FAMILIES, MODES, savedLook, setLook, THEMES, type Look } from './themes.ts'
 
@@ -22,7 +22,7 @@ export const Settings = ({ initial, view, reload, close }: { initial: Tab; view:
         if (!step || (event.target as HTMLElement).closest('input, select, .popover')) return
         setTab(TABS[Math.max(0, Math.min(TABS.indexOf(tab) + step, TABS.length - 1))]!)
       }}
-      header={TABS.map((name) => <button key={name} type="button" className="tab" aria-pressed={tab === name} onClick={() => setTab(name)}>{name}</button>)}
+      header={<Segments label="Settings" options={TABS.map((id) => ({ id, label: id }))} chosen={tab} choose={setTab} />}
     >
       {tab === 'Categories' && <Categories categories={view.categories} reload={reload} />}
       {tab === 'Appearance' && <Appearance />}
@@ -77,6 +77,7 @@ const Categories = ({ categories, reload }: { categories: Category[]; reload: ()
 
   return (
     <div className="content">
+      <p className="columns-head"><span>Category</span><span>Well spent</span></p>
       <ul ref={list} className={dragged ? 'categories dragging' : 'categories'}>
         {order.current.map((id, index) => {
           const category = categories.find((c) => c.id === id)
@@ -109,8 +110,8 @@ const Categories = ({ categories, reload }: { categories: Category[]; reload: ()
               <button type="button" className="category" onClick={(event) => setOpen(open?.category?.id === id ? null : { category, anchor: event.currentTarget })}>
                 <CategoryIcon icon={category.icon} color={category.color} />
                 <span className="category-name">{category.name}</span>
-                {category.wellSpent && <span className="dim">Well spent</span>}
               </button>
+              <input type="checkbox" role="switch" aria-label={`${category.name} is well spent`} checked={category.wellSpent} onChange={(event) => void pip.saveCategory({ ...category, wellSpent: event.target.checked }).then(reload)} />
             </li>
           )
         })}
@@ -147,8 +148,8 @@ const Appearance = () => {
         ))}
       </div>
       <div className="modes" role="group" aria-label="Light or dark">
-        {MODES.map((mode, i) => (
-          <button key={mode} type="button" className={i ? 'soft' : 'soft first'} aria-pressed={look.mode === mode} onClick={() => choose({ mode })}>{mode[0]!.toUpperCase() + mode.slice(1)}</button>
+        {MODES.map((mode) => (
+          <button key={mode} type="button" className="soft" aria-pressed={look.mode === mode} onClick={() => choose({ mode })}>{mode[0]!.toUpperCase() + mode.slice(1)}</button>
         ))}
       </div>
     </div>
@@ -161,13 +162,25 @@ const AFTER = [
   { what: 'idle', key: 'idleAfter', label: 'Ask about time away after', options: [10, 180, 300, 600, 900] },
 ] as const
 
+const NOTIFICATIONS = {
+  stay: { title: 'Notifications stay until you close them', text: 'Set in macOS' },
+  disappear: { title: 'Notifications disappear by themselves', text: 'Choose Persistent to keep them' },
+  off: { title: 'Notifications are off', text: 'Pip cannot ask about time away or remind you to track' },
+}
+
 const length = (seconds: number) => (seconds < 60 ? `${seconds} seconds` : `${seconds / 60} minutes`)
 
 const General = () => {
   const [preferences, setPreferences] = useState<Preferences | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const load = () => pip.preferences().then(setPreferences)
-  useEffect(() => void load(), [])
+  useEffect(() => {
+    void load()
+    // Back from System Settings.
+    const reload = () => void load()
+    window.addEventListener('focus', reload)
+    return () => window.removeEventListener('focus', reload)
+  }, [])
   if (!preferences) return null
 
   const change = async (work: Promise<void>) => {
@@ -179,6 +192,15 @@ const General = () => {
     <div className="content lines">
       <Switch label="Launch at login" on={preferences.launchAtLogin} change={(on) => change(pip.setLaunchAtLogin(on))} />
       {problem && <p className="danger" role="status">{problem}</p>}
+      {preferences.notifications && (
+        <div className="line">
+          <div>
+            <p>{NOTIFICATIONS[preferences.notifications].title}</p>
+            <p className="dim">{NOTIFICATIONS[preferences.notifications].text}</p>
+          </div>
+          {preferences.notifications !== 'stay' && <button type="button" className="soft" onClick={() => void pip.openNotificationSettings()}>Change in macOS…</button>}
+        </div>
+      )}
       {AFTER.map(({ what, key, label, options }) => (
         <label key={what} className="line">
           {label}
@@ -230,7 +252,7 @@ const SyncSettings = ({ sync, reload }: { sync: Sync; reload: () => Promise<void
       <div className="buttons">
         {sync.connected ? (
           <>
-            <button type="button" className="soft first" onClick={() => run(async () => ((await pip.copyCode()) ? 'Copied. Treat it like a password.' : null))}>Copy code</button>
+            <button type="button" className="soft" onClick={() => run(async () => ((await pip.copyCode()) ? 'Copied. Treat it like a password.' : null))}>Copy code</button>
             <button type="button" className="soft" disabled={isBusy} onClick={() => run(async () => (await pip.disconnect(), null))}>Disconnect</button>
           </>
         ) : (

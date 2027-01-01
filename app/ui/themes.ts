@@ -1,3 +1,5 @@
+import { pip } from './native.ts'
+
 /** Second Brain's themes, from its packages/core/themes.ts. `ink` marks what is well spent, `rest` the other time. */
 export const THEMES = {
   Matcha: {
@@ -16,9 +18,21 @@ export const THEMES = {
 export type Family = keyof typeof THEMES
 export const FAMILIES = Object.keys(THEMES) as Family[]
 
+/**
+ * The same in every theme. The categories wear Second Brain's label colours
+ * (`chips`), and when those four run out the same ones softened towards `bg`.
+ */
 const SHARED = {
-  light: { danger: '#b3261e', shadow: '0 8px 24px rgb(20 16 12 / 0.12), 0 1px 3px rgb(20 16 12 / 0.08)' },
-  dark: { danger: '#f07567', shadow: '0 12px 28px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.35)' },
+  light: {
+    blue: '#4a6596', ochre: '#b0672f', violet: '#77598c', rose: '#b0566c',
+    'soft-blue': '#7f90b0', 'soft-ochre': '#c69268', 'soft-violet': '#9e88a9', 'soft-rose': '#c68692',
+    raised: '#ffffff', shine: 'rgb(255 255 255 / 0.8)', danger: '#b3261e', shadow: '0 8px 24px rgb(20 16 12 / 0.12), 0 1px 3px rgb(20 16 12 / 0.08)',
+  },
+  dark: {
+    blue: '#8da5d8', ochre: '#d6a066', violet: '#b096c8', rose: '#d98c9e',
+    'soft-blue': '#69799c', 'soft-ochre': '#9c764d', 'soft-violet': '#826f91', 'soft-rose': '#9f6874',
+    raised: 'rgb(255 255 255 / 0.16)', shine: 'rgb(255 255 255 / 0.12)', danger: '#f07567', shadow: '0 12px 28px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.35)',
+  },
 }
 
 export const MODES = ['system', 'light', 'dark'] as const
@@ -42,6 +56,7 @@ const apply = ({ family, mode }: Look) => {
   const appearance = mode === 'system' ? (systemIsDark.matches ? 'dark' : 'light') : mode
   const root = document.documentElement.style
   root.colorScheme = appearance
+  void pip.setAppearance(mode === 'system' ? null : mode === 'dark')
   for (const [name, value] of Object.entries({ ...THEMES[family][appearance], ...SHARED[appearance] })) root.setProperty(`--${name}`, value)
 }
 

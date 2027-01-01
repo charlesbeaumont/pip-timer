@@ -12,7 +12,7 @@
 Pip is a small time tracker in the macOS menu bar.
 
 - **Track in one click.** Open the menu, pick what you are working on. Pick something else to switch.
-- **See how much of your time is well spent**, per day, week and month, and whether that is changing.
+- **See where your hours go**, per day, week and month, how much of it is well spent, and whether that is changing.
 - **Notice when you have been sitting too long.** A coloured stick in the menu bar goes from green to amber to rust.
 
 It works offline, needs no account, and can sync between your Macs through your own Cloudflare Worker.
@@ -35,7 +35,7 @@ Drag `Pip.app` to `/Applications` and open it. There is no Dock icon, look in th
 
 Then:
 
-1. **Allow notifications** when macOS asks. In **System Settings → Notifications → Pip**, set the alert style to **Persistent**, so a question stays until you answer it. A Focus mode silences Pip unless you allow Pip in it.
+1. **Allow notifications** when macOS asks. They are meant to stay until you close them. If they disappear by themselves, set the alert style to **Persistent** in **System Settings → Notifications → Pip**. A Focus mode silences Pip unless you allow Pip in it.
 2. Turn on **Launch at login** in Pip's settings, under **General**.
 
 To update, pull, build again, quit Pip and replace the app. Your entries are kept.
@@ -65,13 +65,18 @@ Removing a category keeps its past entries.
 
 ## The window
 
-**Open Pip…** in the menu shows a day, week or month: the share of time well spent, where the time went, and how that compares with before: your last 8 weeks for a day, the previous one for a week or month.
+**Open Pip…** in the menu opens a window with two places:
+
+- **Track** has the timer, your day on one line and its entries. Click a time, duration or category to change it, or fill time that was not tracked.
+- **Report** shows the hours of a day, week or month, per category and compared with before. Click a category to see only that one, or switch the charts to time well spent.
 
 To correct an entry, click its start, end, duration or category in the day view and change it there. `⌘Z` takes back any add, edit or delete made since Pip started.
 
 | Key | Does |
 | --- | ---- |
-| `1` `2` `3` | Day, week, month |
+| `e` | Track |
+| `1` `2` `3` | Report per day, week, month |
+| `h` | Hours or well spent |
 | `←` `→` | Earlier, later |
 | `t` | Back to now |
 | `s` | Start or stop |

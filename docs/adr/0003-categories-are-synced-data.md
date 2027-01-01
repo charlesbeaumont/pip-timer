@@ -15,7 +15,7 @@ The four categories were fixed in the code. Now the user can add, rename, reorde
 - **`entries.category` holds the category id**, made from the first name (`deep-work`). It never changes, so a rename touches no entries, and the old ids `maker`, `manager`, `reactive` and `learning` stay valid.
 - **Removing sets `removed`.** The row stays, to name old entries.
 - **The four defaults have `updated_at` 0**, so an edit on any device wins from a fresh install.
-- `icon` is an SF Symbol name, `color` a hex value. The window draws the closest Lucide icon.
+- `icon` is an SF Symbol name, `color` a hex value. The window draws the closest Lucide icon, and the light or dark version of that colour from the theme. Colours saved before they came from the themes are replaced when read (`category.rs`), not in the database.
 
 ## Consequences
 

@@ -33,6 +33,8 @@ fn main() {
             commands::preferences,
             commands::set_launch_at_login,
             commands::set_after,
+            commands::open_notification_settings,
+            commands::set_appearance,
             commands::sync_now,
             commands::connect,
             commands::copy_code,

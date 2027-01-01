@@ -3,7 +3,10 @@
 
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use objc2_app_kit::{NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSWindow};
+use tauri::utils::config::WindowEffectsConfig;
+use tauri::window::{Effect, EffectState};
+use tauri::{AppHandle, LogicalPosition, Manager, TitleBarStyle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 #[derive(Default)]
 pub struct Opening(Mutex<Progress>);
@@ -55,6 +58,14 @@ pub fn drawn(app: &AppHandle) {
     }
 }
 
+/// Only this window: the menu and the menu bar item keep following macOS.
+pub fn set_appearance(app: &AppHandle, dark: Option<bool>) {
+    let Some(window) = app.get_webview_window("main").and_then(|w| w.ns_window().ok()) else { return };
+    let window: &NSWindow = unsafe { &*window.cast() };
+    let name = dark.map(|dark| unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } });
+    window.setAppearance(name.and_then(NSAppearance::appearanceNamed).as_deref());
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -70,6 +81,10 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
             .min_inner_size(420.0, 480.0)
             .title_bar_style(TitleBarStyle::Overlay)
             .hidden_title(true)
+            .traffic_light_position(LogicalPosition::new(18.0, 22.0))
+            // macOS blurs what is behind the window, or draws it solid with Reduce transparency.
+            .transparent(true)
+            .effects(WindowEffectsConfig { effects: vec![Effect::UnderWindowBackground], state: Some(EffectState::Active), ..Default::default() })
             .visible(false)
             .center()
             .build()

@@ -69,8 +69,8 @@ export const CategoryPopover = ({ category, categories, anchor, reload, close }:
           ))}
         </div>
         <div className="picker" role="group" aria-label="Color">
-          {Object.entries(COLORS).map(([id, label]) => (
-            <button key={id} type="button" aria-label={label} title={label} aria-pressed={color === id} onClick={() => setColor(id)}><span className="swatch" style={{ background: id }} /></button>
+          {Object.entries(COLORS).map(([id, { label, value }]) => (
+            <button key={id} type="button" aria-label={label} title={label} aria-pressed={color === id} onClick={() => setColor(id)}><span className="swatch" style={{ background: value }} /></button>
           ))}
         </div>
         <Switch label="Well spent" on={wellSpent} change={setWellSpent} />

@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 /** While one is open, the shortcuts of the window behind it rest. */
 export const isOverlayOpen = () => document.querySelector('dialog[open], .popover') !== null
@@ -84,5 +85,9 @@ export const Popover = ({ anchor, label, className = '', close, children }: { an
     }
   }, [anchor])
 
-  return <div ref={root} role="dialog" aria-label={label} className={`popover ${className}`} style={place}>{children}</div>
+  // Out of the page, which fades at its edges and would take the popover along.
+  return createPortal(
+    <div ref={root} role="dialog" aria-label={label} className={`popover ${className}`} style={place}>{children}</div>,
+    anchor.closest('dialog') ?? document.body,
+  )
 }

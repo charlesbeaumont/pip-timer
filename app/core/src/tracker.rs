@@ -7,7 +7,7 @@ use jiff::tz::TimeZone;
 use jiff::ToSpan;
 use serde::Serialize;
 
-use crate::entry::{minute_of_day, zoned};
+use crate::entry::{at_minute, minute_of_day, zoned};
 use crate::{category, Category, CategoryEdit, Entry, EntryEdit, Result, Store};
 
 pub const MINIMUM_SESSION_MS: i64 = 30_000;
@@ -67,7 +67,12 @@ impl Place {
 pub struct Prompt {
     pub entry_id: String,
     pub gap_start: i64,
+    /// Polls in a row that found the user active since it was asked.
+    active_polls: u32,
 }
+
+/// A minute of them. Less can be the Mac waking up by itself, or the click that answers.
+const BACK_AT_WORK_POLLS: u32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -203,8 +208,25 @@ impl Tracker {
         if self.prompt.is_some() || !self.started_here() {
             return false;
         }
-        self.prompt = self.active.as_ref().map(|e| Prompt { entry_id: e.id.clone(), gap_start });
+        self.prompt = self.active.as_ref().map(|e| Prompt { entry_id: e.id.clone(), gap_start, active_polls: 0 });
         self.prompt.is_some()
+    }
+
+    /// Returns since when the user was away, or None when there is nothing to ask.
+    /// An open question keeps its moment, unless the user went back to work in between.
+    pub fn ask_after_sleep(&mut self, slept_at: i64) -> Option<i64> {
+        if self.prompt.as_ref().is_some_and(|p| p.active_polls >= BACK_AT_WORK_POLLS) {
+            self.prompt = None;
+        }
+        self.ask(slept_at);
+        self.prompt.as_ref().map(|p| p.gap_start)
+    }
+
+    /// Call on every idle poll.
+    pub fn polled(&mut self, active: bool) {
+        if let Some(prompt) = self.prompt.as_mut().filter(|p| p.active_polls < BACK_AT_WORK_POLLS) {
+            prompt.active_polls = if active { prompt.active_polls + 1 } else { 0 };
+        }
     }
 
     pub fn dismiss_prompt(&mut self) {
@@ -314,11 +336,23 @@ impl Tracker {
     /// Time per category on every day from `first` up to `next`, including the
     /// running timer. Days follow the clock of the place an entry was recorded.
     pub fn days(&self, first: Date, next: Date, now: i64) -> Result<Vec<Day>> {
+        self.add_up(first, next, now, |_, _| i64::MAX)
+    }
+
+    /// The days before today, each only up to the time it is now, to compare a
+    /// day, week or month that is not over yet.
+    pub fn days_by_now(&self, count: i32, place: &Place, now: i64) -> Result<Vec<Day>> {
+        let (today, minute) = (place.today(now), minute_of_day(&zoned(now, &place.zone)));
+        self.add_up(today.saturating_sub(count.days()), today, now, |date, zone| at_minute(date, minute, zone).unwrap_or(i64::MAX))
+    }
+
+    fn add_up(&self, first: Date, next: Date, now: i64, until: impl Fn(Date, &TimeZone) -> i64) -> Result<Vec<Day>> {
         let mut days: Vec<Day> = first.series(1.day()).take_while(|d| *d < next).map(|date| Day { date, totals: Totals::new() }).collect();
         self.each_part(first, next, now, |entry, date, part| {
             let Ok(since) = first.until(date) else { return };
-            if let Some(day) = days.get_mut(since.get_days() as usize) {
-                *day.totals.entry(entry.category.clone()).or_default() += part.end - part.start;
+            let time = part.end.min(until(date, &entry.zone())) - part.start;
+            if let Some(day) = days.get_mut(since.get_days() as usize).filter(|_| time > 0) {
+                *day.totals.entry(entry.category.clone()).or_default() += time;
             }
         })?;
         Ok(days)
@@ -368,7 +402,7 @@ impl Tracker {
     /// Reads the timer and categories again after a change here or on another device.
     pub fn refresh(&mut self) -> Result<()> {
         self.active = self.store.running()?;
-        self.categories = self.store.categories()?;
+        self.categories = self.store.categories()?.into_iter().map(category::in_scheme).collect();
         if !self.started_here() {
             self.last_alive_before_crash = None;
             self.settings.set_own_timer(None);

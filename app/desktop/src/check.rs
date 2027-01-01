@@ -136,7 +136,11 @@ fn opening_the_window() {
     }
     on_main(|pip| check("is in front", main_window(pip).unwrap().is_visible().unwrap()));
     check("shows the running timer", ask("document.querySelector('.timer').innerText").contains("Maker") && ask("document.querySelector('.timer').innerText").contains("1h 00m"));
-    check("shows the share of time well spent", ask("document.querySelector('.big').innerText").replace('\n', "").contains("100%"));
+    check("shows the day on a line", ask("String(document.querySelectorAll('.day-line .block').length)") == "1");
+    on_main(|pip| {
+        let window = ns_window(pip);
+        check("is see-through, with macOS blurring what is behind it", !window.isOpaque() && has_glass(&window.contentView().unwrap()));
+    });
 }
 
 fn entries_in_the_window() {
@@ -154,14 +158,14 @@ fn entries_in_the_window() {
     type_in("End", "2");
     on_main(|pip| check("typing an end keeps the start", first(pip) == ("maker".into(), 15, Some(120))));
     check("and shows at once", ask("document.querySelector('.entry [aria-label=Duration]').value") == "1h 45m");
-    ask("document.querySelector('.entry button.category-name').click()");
+    ask("document.querySelector('.entry .category-field').click()");
     pause(200);
     snapshot("entry");
     ask("document.querySelectorAll('.menu button')[3].click()");
     pause(300);
     on_main(|pip| check("a category is two clicks", first(pip).0 == "reactive"));
     type_in("Duration", "0");
-    check("an impossible time is refused", ask("document.querySelector('.action').innerText").contains("not possible") && ask("document.querySelector('.entry [aria-label=Duration]').value") == "1h 45m");
+    check("an impossible time is refused", ask("document.querySelector('main').innerText").contains("not possible") && ask("document.querySelector('.entry [aria-label=Duration]').value") == "1h 45m");
     ask("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true }))");
     pause(300);
     on_main(|pip| check("⌘Z takes back the last change", first(pip).0 == "maker"));
@@ -171,14 +175,34 @@ fn entries_in_the_window() {
     ask("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     pause(400);
     check("Esc takes it away again", ask("String(document.querySelectorAll('.entry').length)") == "2");
-    snapshot("day");
-    for (number, name) in [("2", "week"), ("3", "month")] {
+    on_main(|pip| {
+        let add = |t: &mut Tracker| t.add_entry(place().today(now_ms()), "maker", 150, 180, &place(), now_ms());
+        check("an entry half an hour later", pip.change(add).unwrap().is_some());
+    });
+    pause(300);
+    snapshot("track");
+    ask("document.querySelector('.hole').click()");
+    pause(200);
+    ask("document.querySelectorAll('.menu button')[2].click()");
+    pause(300);
+    on_main(|pip| check("a hole is filled with two clicks", blocks(pip).iter().any(|b| (b.category.as_str(), b.start, b.end) == ("manager", 120, Some(150)))));
+    let mut heights = Vec::new();
+    for (number, name, chart) in [("1", "day", ".bars"), ("2", "week", ".bars"), ("3", "month", ".month")] {
         press(number);
         pause(200);
-        check(&format!("{number} shows the {name}"), ask("document.querySelector('.big').innerText").contains('%') && ask(&format!("String(!!document.querySelector('.{name}'))")) == "true");
+        check(&format!("{number} shows the {name}"), ask("document.querySelector('.figures').innerText").contains('%') && ask(&format!("String(!!document.querySelector('.chart {chart}'))")) == "true");
+        heights.push(ask("JSON.stringify([...document.querySelectorAll('.chart, .trend')].map((c) => { const { y, height } = c.getBoundingClientRect(); return [y, height] }))"));
         snapshot(name);
     }
-    press("1");
+    check("with the charts in the same place", heights.iter().all(|h| *h == heights[0]));
+    ask("document.querySelector('.category-row').click()");
+    pause(100);
+    check("a click on a category shows only its hours", ask("document.querySelector('main').innerText").contains("Maker only"));
+    press("h");
+    pause(100);
+    check("h shows how well time was spent", ask("document.querySelector('main').innerText").contains("Well spent per day"));
+    press("h");
+    press("e");
     pause(200);
     ask("document.querySelector('.entry .remove').click()");
     pause(300);
@@ -196,12 +220,14 @@ fn entries_in_the_window() {
 
 fn categories_in_the_window() {
     println!("Categories");
-    ask("document.querySelector('.lanes .category-label').click()");
+    press("m");
     pause(200);
-    check("a click on a category opens it for editing", ask("document.querySelector('.popover')?.ariaLabel ?? ''") == "Edit Maker");
+    ask("document.querySelector('.category').click()");
+    pause(200);
+    check("a click on a category in the settings opens it for editing", ask("document.querySelector('.popover')?.ariaLabel ?? ''") == "Edit Maker");
     snapshot("popover");
     fill_name("Making");
-    ask("document.querySelector('[role=switch]').click()");
+    ask("document.querySelector('.popover [role=switch]').click()");
     save();
     on_main(|pip| {
         pip.build_menu();
@@ -209,8 +235,6 @@ fn categories_in_the_window() {
         check("a new name reaches the menu and keeps its entries", item(pip, "Making").is_some() && maker.id == "maker" && !maker.well_spent);
     });
 
-    press("m");
-    pause(200);
     ask("document.querySelector('.add').click()");
     pause(200);
     fill_name("Admin");
@@ -239,17 +263,18 @@ fn settings_in_the_window() {
     println!("Settings");
     ask("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))");
     pause(200);
-    let colour = || ask("getComputedStyle(document.documentElement).backgroundColor");
+    let colour = || ask("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()");
     let look = |theme: &str, mode: &str| {
         ask(&format!("for (const t of ['{theme}', '{mode}']) [...document.querySelectorAll('.themes button, .modes button')].find((b) => b.innerText.trim() === t).click()"));
         pause(300);
         colour()
     };
-    check("→ opens the themes, which change the window", look("Matcha", "Light") == "rgb(245, 246, 238)" && look("Nami", "Dark") == "rgb(17, 20, 26)");
+    check("→ opens the themes, which change the window", look("Matcha", "Light") == "#f5f6ee" && look("Nami", "Dark") == "#11141a");
     check("and are remembered", ask("localStorage.getItem('pip:look')") == r#"{"family":"Nami","mode":"dark"}"#);
+    on_main(|pip| check("the glass turns dark with it", ns_window(pip).effectiveAppearance().name().to_string().contains("Dark")));
     snapshot("nami");
     look("Washi", "System");
-    ask("document.querySelectorAll('.tab')[2].click()");
+    ask("document.querySelectorAll('dialog .segments button')[2].click()");
     pause(200);
     check("General shows what is set", ask("[...document.querySelectorAll('select')].map((s) => s.value).join()") == "1800,600,300");
     ask("{ const s = document.querySelectorAll('select')[2]; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '180'); s.dispatchEvent(new Event('change', { bubbles: true })) }");
@@ -257,7 +282,7 @@ fn settings_in_the_window() {
     check("remembers a change", Defaults::seconds(Defaults::IDLE_AFTER, 0) == 180);
     Defaults::set_seconds(Defaults::IDLE_AFTER, 300);
     snapshot("general");
-    ask("document.querySelectorAll('.tab')[3].click()");
+    ask("document.querySelectorAll('dialog .segments button')[3].click()");
     pause(200);
     check("offers to connect sync", ask("document.querySelector('dialog').innerText").contains("Paste code"));
     snapshot("sync");
@@ -299,6 +324,12 @@ fn sleep_and_prompts(pip: &Pip, can_ask: bool) {
     std::thread::sleep(Duration::from_millis(1100));
     post(wake);
     check("a long one asks what to do with the time", pip.ivars().tracker.borrow().prompt().is_some());
+    let since = || pip.ivars().tracker.borrow().prompt().map(|p| p.gap_start);
+    let first = since();
+    post(sleep);
+    std::thread::sleep(Duration::from_millis(1100));
+    post(wake);
+    check("sleeping again keeps that one question", first.is_some() && since() == first);
     if !can_ask {
         skip("the question reaches the screen", NOT_ALLOWED);
     }
@@ -372,6 +403,14 @@ fn wait<T>(result: Receiver<T>) -> T {
 
 fn main_window(pip: &Pip) -> Option<WebviewWindow> {
     pip.ivars().app.get_webview_window("main")
+}
+
+fn ns_window(pip: &Pip) -> Retained<NSWindow> {
+    unsafe { Retained::retain(main_window(pip).unwrap().ns_window().unwrap().cast()) }.unwrap()
+}
+
+fn has_glass(view: &NSView) -> bool {
+    view.downcast_ref::<NSVisualEffectView>().is_some() || view.subviews().iter().any(|v| has_glass(&v))
 }
 
 /// Runs something in the page and returns what it gives as text.

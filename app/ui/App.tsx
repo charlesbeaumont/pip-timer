@@ -1,44 +1,32 @@
-import { CircleHelp, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleHelp, RefreshCw, SlidersHorizontal, Square } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { CategoryPopover } from './CategoryPopover.tsx'
-import { DayView } from './DayView.tsx'
-import { addDays, duration, firstOfMonth, firstOfWeek, monthName, shortDate, weekdayName, year, type DateText } from './dates.ts'
-import { MonthView } from './MonthView.tsx'
+import { addDays, duration, firstOfMonth, firstOfWeek, type DateText } from './dates.ts'
+import { Dot } from './icons.tsx'
 import { pip, type View } from './native.ts'
 import { isOverlayOpen } from './overlays.tsx'
+import { Segments } from './parts.tsx'
+import { Report, type Lens, type Period } from './Report.tsx'
 import { Settings, syncText, type Tab } from './Settings.tsx'
 import { Shortcuts } from './Shortcuts.tsx'
-import { all, monthDays, range, share, sum, well, wellSpent, type Category, type Totals, type WellSpent } from './stats.ts'
-import { WeekView } from './WeekView.tsx'
+import { TipLayer } from './tips.tsx'
+import { Track } from './Track.tsx'
 
-const PERIODS = ['day', 'week', 'month'] as const
-type Period = (typeof PERIODS)[number]
+const PLACES = [{ id: 'track', label: 'Track', title: 'Track (e)' }, { id: 'report', label: 'Report', title: 'Report (1)' }] as const
+const PERIODS = [{ id: 'day', label: 'Day', title: 'Day (1)' }, { id: 'week', label: 'Week', title: 'Week (2)' }, { id: 'month', label: 'Month', title: 'Month (3)' }] as const
 
 /** Without a day it follows today, also past midnight. */
-type Where = { period: Period; picked: DateText | null }
-
-/** What every view gets. `hint` explains what is under the pointer. */
-export type ViewProps = {
-  view: View
-  day: DateText
-  counts: WellSpent
-  usual: number | null
-  edit: (category: Category, anchor: HTMLElement) => void
-  hint: (text: string | null) => void
-  goTo: (day: DateText) => void
-}
+type Where = { place: 'track' | 'report'; period: Period; picked: DateText | null }
 
 const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && target.matches('input, select, textarea')
 
 export const App = () => {
-  const [where, setWhere] = useState<Where>({ period: 'day', picked: null })
+  const [where, setWhere] = useState<Where>({ place: 'track', period: 'week', picked: null })
   /** Changes together with its figures, so a new date never shows old ones. */
   const [shown, setShown] = useState<(Where & { view: View }) | null>(null)
   const [adding, setAdding] = useState(false)
   const [settings, setSettings] = useState<Tab | null>(null)
   const [helping, setHelping] = useState(false)
-  const [editing, setEditing] = useState<{ category: Category; anchor: HTMLElement } | null>(null)
-  const [hint, setHint] = useState<string | null>(null)
+  const [lens, setLens] = useState<Lens>({ kind: 'hours' })
   const [error, setError] = useState<string | null>(null)
   const request = useRef(0)
 
@@ -81,36 +69,38 @@ export const App = () => {
 
   if (!shown) return error && <p className="error">{error}</p>
 
-  const { view, period } = shown
-  const { today, weekStarts, days, categories } = view
+  const { view, place } = shown
+  const { today, weekStarts, categories } = view
   const day = shown.picked ?? today
+  const period = place === 'track' ? 'day' : shown.period
 
   /** Adds to the latest click or key, which can be ahead of what is on screen. */
   const go = (next: (from: Where) => Partial<Where>) => {
-    setHint(null)
     setAdding(false)
-    setEditing(null)
     setWhere((from) => ({ ...from, ...next(from) }))
   }
-  const show = (next: Period) => go(() => ({ period: next }))
+  const track = () => go(() => ({ place: 'track' }))
+  const report = (period: Period) => go(() => ({ place: 'report', period }))
   const showNow = () => go(() => ({ picked: null }))
+  const goTo = (date: DateText, period?: Period) => go((from) => ({ period: period ?? from.period, picked: date === today ? null : date }))
   const firstDay = (date: DateText, of = period) => ({ day: date, week: firstOfWeek(date, weekStarts), month: firstOfMonth(date) })[of]
   const step = (n: 1 | -1) =>
-    go(({ period, picked }) => {
+    go(({ place, period: last, picked }) => {
+      const period = place === 'track' ? 'day' : last
       const from = picked ?? today
       const next = { day: addDays(from, n), week: addDays(from, 7 * n), month: firstOfMonth(from, n) }[period]
       return { picked: firstDay(next, period) >= firstDay(today, period) ? null : next }
     })
   const addEntry = () => {
-    show('day')
+    track()
     setAdding(true)
   }
   const undo = async () => {
     const changed = await pip.undo()
     if (!changed) return
     const picked = changed === today ? null : changed
-    if (period === 'day' && picked === shown.picked) await load()
-    else go(() => ({ period: 'day', picked }))
+    if (place === 'track' && picked === shown.picked) await load()
+    else go(() => ({ place: 'track', picked }))
   }
   const toggleTimer = async () => {
     const category = view.lastCategory ?? categories.find((c) => !c.removed)!.id
@@ -130,14 +120,16 @@ export const App = () => {
     }
     if (event.metaKey || event.ctrlKey || event.altKey || event.repeat && !event.key.startsWith('Arrow') || isTyping(event.target) || isOverlayOpen()) return
     const action = {
-      1: () => show('day'),
-      2: () => show('week'),
-      3: () => show('month'),
+      e: track,
+      1: () => report('day'),
+      2: () => report('week'),
+      3: () => report('month'),
       ArrowLeft: () => step(-1),
       ArrowRight: () => step(1),
       t: showNow,
       c: addEntry,
       s: toggleTimer,
+      h: () => place === 'report' && setLens(({ kind }) => ({ kind: kind === 'well' ? 'hours' : 'well' })),
       m: () => setSettings('Categories'),
       '?': () => setHelping(true),
     }[event.key]
@@ -146,57 +138,25 @@ export const App = () => {
     void action()
   }
 
-  const counts = wellSpent(categories)
-  const first = firstDay(day)
-  const isNow = first === firstDay(today)
-  const usual = share(sum(range(days, addDays(day, -56), 56)), counts)
-  const here = { day: range(days, day, 1), week: range(days, first, 7), month: monthDays(days, first) }[period]
-  const before = {
-    day: usual,
-    week: share(sum(range(days, addDays(first, -7), 7)), counts),
-    month: share(sum(monthDays(days, firstOfMonth(day, -1))), counts),
-  }[period]
-  const heading = {
-    day: { date: `${weekdayName(day)} ${shortDate(day)}`, now: 'Today', than: 'usual' },
-    week: { date: `${shortDate(first)} – ${shortDate(addDays(first, 6))}`, now: 'This week', than: 'the week before' },
-    month: { date: monthName(first), now: 'This month', than: monthName(firstOfMonth(day, -1)) },
-  }[period]
-
-  const shared: ViewProps = {
-    view, day, counts, usual, hint: setHint,
-    edit: (category, anchor) => setEditing((open) => (open?.category.id === category.id ? null : { category, anchor })),
-    goTo: (next) => go(() => ({ period: 'day', picked: next === today ? null : next })),
-  }
-
+  const isNow = firstDay(day) === firstDay(today)
   return (
     <div className="app">
-      <div className="titlebar" data-tauri-drag-region />
-      <main>
-        <header className="top">
-          <nav aria-label="Period">
-            {PERIODS.map((p, i) => (
-              <button key={p} type="button" title={`${p[0]!.toUpperCase()}${p.slice(1)} (${i + 1})`} aria-current={p === period ? 'page' : undefined} onClick={() => show(p)}>
-                {p[0]!.toUpperCase() + p.slice(1)}
-              </button>
-            ))}
-          </nav>
-          <Timer view={view} toggle={toggleTimer} />
-        </header>
-
-        <div className="heading">
-          <h1>{heading.date}</h1>
-          <span className="dim">{isNow ? heading.now : year(day) === year(today) ? '' : year(day)}</span>
-          <span className="hint" aria-live="polite">{hint}</span>
-          <button type="button" className="quiet now" disabled={isNow} title="Now (t)" onClick={showNow}>Now</button>
-          <button type="button" className="arrow" aria-label="Earlier" title="Earlier (←)" onClick={() => step(-1)}>‹</button>
-          <button type="button" className="arrow" aria-label="Later" title="Later (→)" disabled={isNow} onClick={() => step(1)}>›</button>
+      <header className="toolbar" data-tauri-drag-region>
+        <Segments label="Place" className="glass" options={PLACES} chosen={place} choose={(place) => go(() => ({ place }))} />
+        {place === 'report' && <Segments label="Period" className="glass" options={PERIODS} chosen={period} choose={report} />}
+        <span className="last" data-tauri-drag-region />
+        {place === 'report' && <Running view={view} stop={toggleTimer} />}
+        <div className="segments glass" role="group" aria-label="Date">
+          <button type="button" className="arrow" aria-label="Earlier" title="Earlier (←)" onClick={() => step(-1)}><ChevronLeft size={15} strokeWidth={2} /></button>
+          <button type="button" className={`now ${period}`} disabled={isNow} title="Now (t)" onClick={showNow}>{{ day: 'Today', week: 'This week', month: 'This month' }[period]}</button>
+          <button type="button" className="arrow" aria-label="Later" title="Later (→)" disabled={isNow} onClick={() => step(1)}><ChevronRight size={15} strokeWidth={2} /></button>
         </div>
-        <Hero totals={sum(here)} counts={counts} before={before} than={heading.than} />
-
+      </header>
+      <main key={place === 'track' ? place : period} className={place}>
         {error && <p className="error">{error}</p>}
-        {period === 'day' && <DayView key={day} {...shared} adding={adding} setAdding={setAdding} undo={undo} reload={load} />}
-        {period === 'week' && <WeekView {...shared} />}
-        {period === 'month' && <MonthView {...shared} />}
+        {place === 'track'
+          ? <Track key={day} view={view} day={day} adding={adding} setAdding={setAdding} toggleTimer={toggleTimer} report={() => report('day')} undo={undo} reload={load} />
+          : <Report view={view} period={period} day={day} lens={lens} setLens={setLens} goTo={goTo} track={track} />}
       </main>
       <footer>
         <span className={view.sync.problem ? 'danger' : undefined} role="status">{syncText(view.sync)}</span>
@@ -204,9 +164,23 @@ export const App = () => {
         <FooterButton label="Settings" shortcut="m" press={() => setSettings('Categories')}><SlidersHorizontal size={15} strokeWidth={1.75} /></FooterButton>
         <FooterButton label="Shortcuts" shortcut="?" press={() => setHelping(true)}><CircleHelp size={15} strokeWidth={1.75} /></FooterButton>
       </footer>
-      {editing && <CategoryPopover key={editing.category.id} {...editing} categories={categories} reload={load} close={() => setEditing(null)} />}
       {settings && <Settings initial={settings} view={view} reload={load} close={() => setSettings(null)} />}
       {helping && <Shortcuts close={() => setHelping(false)} />}
+      <TipLayer />
+    </div>
+  )
+}
+
+/** In the report, where the timer itself is out of sight. */
+const Running = ({ view: { active, categories }, stop }: { view: View; stop: () => void }) => {
+  if (!active) return null
+  const category = categories.find((c) => c.id === active.category)
+  return (
+    <div className="running-chip glass">
+      <Dot category={category ?? { color: '', wellSpent: false }} />
+      <span className="category-name">{category?.name ?? active.category}</span>
+      <span className="secondary">{duration(Math.max(0, Date.now() - active.startedAt))}</span>
+      <button type="button" aria-label="Stop" title="Stop (s)" onClick={stop}><Square size={9} fill="currentColor" /></button>
     </div>
   )
 }
@@ -231,35 +205,5 @@ const SyncButton = ({ connected, connect, reload }: { connected: boolean; connec
     <FooterButton label={connected ? 'Sync now' : 'Set up sync'} press={press}>
       <RefreshCw size={14} strokeWidth={1.75} className={isSyncing ? 'spinning' : undefined} />
     </FooterButton>
-  )
-}
-
-/** Has the same size with and without time, so nothing below it moves. */
-const Hero = ({ totals, counts, before, than }: { totals: Totals; counts: WellSpent; before: number | null; than: string }) => {
-  const now = share(totals, counts)
-  const points = now === null || before === null ? null : now - before
-  return (
-    <div className="hero">
-      <p className={now === null ? 'big none' : 'big'}>{now ?? '–'}{now !== null && <span>%</span>}</p>
-      <div>
-        <p>{now === null ? <span className="dim">Nothing tracked</span> : <>well spent <span className="secondary">{duration(well(totals, counts))} of {duration(all(totals))}</span></>}</p>
-        <p className="secondary">
-          {points === null ? '\u00a0' : points === 0 ? `Same as ${than}` : `${Math.abs(points)} ${Math.abs(points) === 1 ? 'point' : 'points'} ${points > 0 ? 'above' : 'below'} ${than}`}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-const Timer = ({ view: { active, lastCategory, categories }, toggle }: { view: View; toggle: () => void }) => {
-  const id = active ? active.category : lastCategory
-  const category = categories.find((c) => c.id === id) ?? (active ? null : categories.find((c) => !c.removed))
-  return (
-    <div className="timer">
-      <span className={active ? 'dot on' : 'dot'} />
-      <span className="category-name">{category?.name ?? id}</span>
-      {active && <span className="secondary">{duration(Math.max(0, Date.now() - active.startedAt))}</span>}
-      <button type="button" className="quiet" title={active ? 'Stop (s)' : 'Start (s)'} onClick={toggle}>{active ? 'Stop' : 'Start'}</button>
-    </div>
   )
 }
